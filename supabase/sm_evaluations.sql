@@ -173,7 +173,7 @@ create policy "evaluations: evaluators delete" on public.evaluations for delete 
   using (
     (category = 'manager' and public.is_manager() and (evaluator_id = auth.uid() or public.can_evaluate()))
     or (category in ('self', 'peer', 'upward') and public.can_evaluate())
-    or (category = 'sm_self' and status = 'draft' and evaluator_id = auth.uid())
+    or (category = 'sm_self' and (evaluator_id = auth.uid() or public.is_admin()))
     or (category = 'director' and public.is_admin())
   );
 

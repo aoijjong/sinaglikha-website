@@ -287,7 +287,7 @@
   }
   function deletable(r) {
     if (r.category === 'manager') return r.evaluator_id === myId() || canBuild();
-    if (r.category === 'sm_self') return r.status === 'draft' && r.evaluator_id === myId();
+    if (r.category === 'sm_self') return r.evaluator_id === myId() || !!state.isAdmin;   // the Senior Manager who wrote it (finalised or not), and the Administrator
     if (r.category === 'director') return !!state.isAdmin;
     return canBuild();   // self, peer and the employees' evaluations of Senior Managers
   }

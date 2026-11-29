@@ -177,3 +177,24 @@ do $$ declare n int; begin
   if n <> 0 then raise exception 'a deactivated employee''s photo was sent'; end if;
   raise notice 'ok: a deactivated employee''s photo is not sent';
 end $$;
+
+-- a Senior Manager can delete their own self-assessment even when it is final; another Senior Manager cannot; the Administrator can
+do $$ declare n int; begin
+  set local role authenticated; perform set_config('request.jwt.claim.sub','c1000000-0000-4000-8000-000000000001',true);   -- Sam Staffing
+  delete from public.evaluations where category = 'sm_self'; get diagnostics n = row_count;
+  if n <> 0 then raise exception 'another Senior Manager deleted a self-assessment'; end if;
+  raise notice 'ok: another Senior Manager cannot delete a self-assessment';
+  perform set_config('request.jwt.claim.sub','c3000000-0000-4000-8000-000000000001',true);   -- Lea Legal, who wrote it
+  if (select count(*) from public.evaluations where category = 'sm_self' and status = 'final') = 0 then raise exception 'test needs a final self-assessment'; end if;
+  delete from public.evaluations where category = 'sm_self'; get diagnostics n = row_count;
+  if n <> 1 then raise exception 'the author could not delete their final self-assessment (deleted %)', n; end if;
+  raise notice 'ok: a Senior Manager can delete their own self-assessment, even when it is final';
+end $$;
+do $$ declare n int; begin
+  insert into public.evaluations (scorecard_id, scorecard_title, period, scale_max, subject_profile_id, criteria, status)
+    values ('f1000000-0000-4000-8000-000000000001','SM self','2026 Q4',5,'c3000000-0000-4000-8000-000000000001','[{"id":"q1","type":"rating","title":"Q","weight":10,"rating":4}]','final');
+  set local role authenticated; perform set_config('request.jwt.claim.sub','b1000000-0000-4000-8000-000000000001',true);   -- the HR Director / an administrator
+  delete from public.evaluations where category = 'sm_self'; get diagnostics n = row_count;
+  if n <> 1 then raise exception 'an administrator could not delete a self-assessment (deleted %)', n; end if;
+  raise notice 'ok: the Administrator can delete a Senior Manager''s self-assessment';
+end $$;
