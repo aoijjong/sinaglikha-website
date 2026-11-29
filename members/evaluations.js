@@ -287,9 +287,10 @@
   }
   function deletable(r) {
     if (r.category === 'manager') return r.evaluator_id === myId() || canBuild();
-    if (r.category === 'sm_self') return r.status === 'draft' && r.evaluator_id === myId();
-    if (r.category === 'director') return !!state.isAdmin;
-    return canBuild();   // self, peer and the employees' evaluations of Senior Managers
+    // the same access as the other evaluations: whoever wrote it (a Senior Manager's own self-assessment, like a manager evaluation), and
+    // Total Rewards and the Administrator, who can remove any evaluation (finalised or not)
+    if (r.category === 'sm_self') return r.evaluator_id === myId() || canBuild();
+    return canBuild();   // self, peer, the employees' evaluations of Senior Managers, and the HR Director's evaluations
   }
 
   function drawRows() {

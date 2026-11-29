@@ -172,9 +172,8 @@ create policy "evaluations: evaluators change" on public.evaluations for update 
 create policy "evaluations: evaluators delete" on public.evaluations for delete to authenticated
   using (
     (category = 'manager' and public.is_manager() and (evaluator_id = auth.uid() or public.can_evaluate()))
-    or (category in ('self', 'peer', 'upward') and public.can_evaluate())
-    or (category = 'sm_self' and status = 'draft' and evaluator_id = auth.uid())
-    or (category = 'director' and public.is_admin())
+    or (category in ('self', 'peer', 'upward', 'director') and public.can_evaluate())
+    or (category = 'sm_self' and (evaluator_id = auth.uid() or public.can_evaluate()))
   );
 
 -- The Senior Managers' names, for the screens that list who is evaluated: just the active Senior Managers, with their department
