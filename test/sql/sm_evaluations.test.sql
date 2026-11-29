@@ -140,3 +140,40 @@ do $$ begin
   if to_regclass('public.evaluation_submissions') is null then raise exception 'a table with rows was dropped'; end if;
   raise notice 'ok: a leftover list that has rows is kept';
 end $$;
+
+-- employee photos on the evaluation pages (supabase/evaluation_photos.sql): only the photos a person may evaluate
+\i supabase/employees_avatar.sql
+\i supabase/evaluation_photos.sql
+\i supabase/evaluation_photos.sql
+update public.employees set avatar = 'data:image/jpeg;base64,AAAA' where id in ('e1000000-0000-4000-8000-000000000001', 'e2000000-0000-4000-8000-000000000001');
+insert into public.employees (id, employee_no, full_name, position, department, avatar) values ('e3000000-0000-4000-8000-000000000001','SNG-0103','No Photo','Analyst','legal', null) on conflict do nothing;
+-- as on the real site, the browser may read these employee columns one by one, and not the photo (employees.sql, employees_avatar.sql)
+revoke select on public.employees from authenticated;
+grant select (id, employee_no, full_name, position, active, department) on public.employees to authenticated;
+do $$ declare n int; begin
+  set local role authenticated; perform set_config('request.jwt.claim.sub','c3000000-0000-4000-8000-000000000001',true);   -- Lea Legal, a Senior Manager
+  select count(*) into n from public.employee_photos_for_evaluation();
+  if n <> 1 then raise exception 'a Legal Senior Manager should get 1 photo (Legal only), got %', n; end if;
+  if not exists (select 1 from public.employee_photos_for_evaluation() where id = 'e1000000-0000-4000-8000-000000000001') then raise exception 'wrong person'; end if;
+  raise notice 'ok: a Senior Manager gets the photos of their own department''s employees only';
+  begin perform avatar from public.employees; raise exception 'the photo column was readable'; exception when insufficient_privilege then raise notice 'ok: the photo column itself stays closed to the browser'; end;
+end $$;
+do $$ declare n int; begin
+  set local role authenticated; perform set_config('request.jwt.claim.sub','c1000000-0000-4000-8000-000000000001',true);   -- Sam Staffing
+  select count(*) into n from public.employee_photos_for_evaluation();
+  if n <> 1 or not exists (select 1 from public.employee_photos_for_evaluation() where id = 'e2000000-0000-4000-8000-000000000001') then raise exception 'staffing should see only the Staffing employee'; end if;
+  raise notice 'ok: another department''s Senior Manager gets their own department''s photos, not Legal''s';
+end $$;
+do $$ declare n int; begin
+  set local role authenticated; perform set_config('request.jwt.claim.sub','b1000000-0000-4000-8000-000000000001',true);   -- the HR Director / an administrator
+  select count(*) into n from public.employee_photos_for_evaluation();
+  if n <> 2 then raise exception 'an administrator should get both photos, got %', n; end if;
+  raise notice 'ok: an administrator gets every employee''s photo';
+end $$;
+do $$ declare n int; begin
+  update public.employees set active = false where id = 'e1000000-0000-4000-8000-000000000001';
+  set local role authenticated; perform set_config('request.jwt.claim.sub','c3000000-0000-4000-8000-000000000001',true);
+  select count(*) into n from public.employee_photos_for_evaluation();
+  if n <> 0 then raise exception 'a deactivated employee''s photo was sent'; end if;
+  raise notice 'ok: a deactivated employee''s photo is not sent';
+end $$;
