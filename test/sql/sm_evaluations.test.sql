@@ -198,3 +198,18 @@ do $$ declare n int; begin
   if n <> 1 then raise exception 'an administrator could not delete a self-assessment (deleted %)', n; end if;
   raise notice 'ok: the Administrator can delete a Senior Manager''s self-assessment';
 end $$;
+
+-- the same access as the other evaluations: the author, and the Administrator, can remove the HR Director's evaluations; Total Rewards is
+-- allowed by the rule but cannot read another Senior Manager's self-assessment, so there is nothing of theirs for it to delete
+do $$ declare n int; begin
+  insert into public.evaluations (scorecard_id, scorecard_title, period, scale_max, subject_profile_id, criteria, status)
+    values ('f1000000-0000-4000-8000-000000000001','SM self','2027 Q1',5,'c3000000-0000-4000-8000-000000000001','[{"id":"q1","type":"rating","title":"Q","weight":10,"rating":4}]','final');
+  set local role authenticated; perform set_config('request.jwt.claim.sub','c2000000-0000-4000-8000-000000000001',true);   -- Rea Rewards (Total Rewards)
+  delete from public.evaluations where category = 'sm_self'; get diagnostics n = row_count;
+  if n <> 0 then raise exception 'Total Rewards deleted a self-assessment it cannot read'; end if;
+  raise notice 'ok: Total Rewards cannot read (so cannot delete) another Senior Manager''s self-assessment';
+  perform set_config('request.jwt.claim.sub','b1000000-0000-4000-8000-000000000001',true);   -- the administrator
+  delete from public.evaluations where category = 'director'; get diagnostics n = row_count;
+  if n < 1 then raise exception 'the administrator could not delete the HR Director''s evaluation'; end if;
+  raise notice 'ok: the Administrator can delete the HR Director''s evaluations';
+end $$;
