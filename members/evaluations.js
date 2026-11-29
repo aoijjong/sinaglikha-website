@@ -659,7 +659,9 @@
       (tm.card.description ? '<div class="gf-desc">' + esc(tm.card.description) + '</div>' : '') +
       (ro ? '' : '<div class="gf-req">* Required</div>') + '</div>' +
       tm.qs.map(function (c, k) { return F.card(c, teamCtx(), ro, k); }).join('') +
-      '<div class="gf-card"><div class="gf-qt">Overall comments</div><div class="gf-ans"><textarea id="tm-over" maxlength="3000" rows="3"' + (ro ? ' disabled' : '') + '>' + esc(tm.over) + '</textarea></div></div>' +
+      // no "Overall comments" box is added to a form any more (a form can have its own written question); an evaluation that already has
+      // overall comments still shows them
+      (tm.over ? '<div class="gf-card"><div class="gf-qt">Overall comments</div><div class="gf-ans"><textarea id="tm-over" maxlength="3000" rows="3"' + (ro ? ' disabled' : '') + '>' + esc(tm.over) + '</textarea></div></div>' : '') +
       '<p class="gf-err" id="tm-err" role="alert" hidden></p>' +
       '<div class="gf-bar"><div class="l"><button class="btn btn-ghost btn-sm" type="button" data-a="team-prev"' + (tm.i === 0 ? ' disabled' : '') + '>Back</button>' +
       '<button class="btn btn-ghost btn-sm" type="button" data-a="team-skip">' + (last ? 'Finish later' : 'Next') + '</button></div><div class="r">' +
@@ -790,7 +792,7 @@
       '<div class="gf"><div class="gf-card head"><h1 class="gf-h1">' + esc(r.scorecard_title) + '</h1><div class="gf-meta"><b>' + esc(p ? p.full_name : '') + '</b></div><div class="gf-meta">' + meta.map(esc).join(' · ') + '</div>' +
       '<div class="gf-meta"><span class="gf-chip">' + (r.status === 'final' ? 'Final' : 'Draft') + '</span>' + (r.status === 'final' && r.finalized_at ? '<span>Finalised ' + esc(fmtDay(r.finalized_at)) + '</span>' : '') + '</div></div>' +
       (r.criteria || []).map(function (c, i) { return F.card(c, evalCtx(), ro, i); }).join('') +
-      '<div class="gf-card"><div class="gf-qt">Overall comments</div><div class="gf-ans"><textarea id="ee-over" maxlength="3000" rows="3"' + (ro ? ' disabled' : '') + '>' + esc(r.overall_comment || '') + '</textarea></div></div>' +
+      (r.overall_comment ? '<div class="gf-card"><div class="gf-qt">Overall comments</div><div class="gf-ans"><textarea id="ee-over" maxlength="3000" rows="3"' + (ro ? ' disabled' : '') + '>' + esc(r.overall_comment) + '</textarea></div></div>' : '') +
       '<p class="gf-err" id="ee-err" role="alert" hidden></p>' +
       '<div class="gf-bar"><div class="l"><button class="btn btn-ghost btn-sm" type="button" data-a="eval-back">Close</button><button class="btn btn-ghost btn-sm" type="button" data-a="print">Print or PDF</button>' + (deletable(r) ? '<button class="btn btn-ghost btn-sm" type="button" data-a="del-this">Delete</button>' : '') + '</div><div class="r">' +
       (ro ? (r.status === 'final' && r.category === 'manager' && (r.evaluator_id === myId() || canBuild()) ? '<button class="btn btn-ghost btn-sm" type="button" data-a="reopen">Reopen</button>' : '')

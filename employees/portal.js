@@ -822,7 +822,8 @@
         '<button class="btn ' + (next ? 'btn-ghost' : 'btn-primary') + ' btn-sm" type="button" id="ef-home">Back to the dashboard</button></div></div>');
     } else {
       html += ef.qs.map(function (q, i) { return F.card(q, f, ef.readonly, i); }).join('');
-      html += efCard('<div class="gf-qt">Anything else you would like to add?</div><div class="gf-ans"><textarea id="ef-over" maxlength="3000" rows="3" placeholder="Optional"' + (ef.readonly ? ' disabled' : '') + '>' + esc(ef.overall) + '</textarea></div>');
+      // no "Anything else you would like to add?" box is added to a form any more; one that already has an answer still shows it
+      if (ef.overall) html += efCard('<div class="gf-qt">Anything else you would like to add?</div><div class="gf-ans"><textarea id="ef-over" maxlength="3000" rows="3" placeholder="Optional"' + (ef.readonly ? ' disabled' : '') + '>' + esc(ef.overall) + '</textarea></div>');
       if (!ef.readonly) {
         html += '<div class="gf-bar"><div class="l"><button class="btn btn-primary btn-sm" type="button" id="ef-send">' + (ef.kind === 'self' ? 'Submit' : 'Send evaluation') + '</button>' +
           (ef.kind === 'self' ? '<button class="btn btn-ghost btn-sm" type="button" id="ef-draft">Save draft</button>' : '<button class="btn btn-ghost btn-sm" type="button" id="ef-mates">' + (ef.kind === 'upward' ? 'Back to your Senior Manager' : 'Back to teammates') + '</button>') + '</div><span class="fine" id="ef-msg" role="alert"></span></div>';
