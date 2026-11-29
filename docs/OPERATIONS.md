@@ -58,6 +58,14 @@ Optional features that need a SQL file before they work:
   `forum-images` bucket, random names, re-saved as JPEG in the browser). A reply or comment may be a photo on its own.
   Moderators see the photos in the Senior Manager portal, and deleting a reply, comment or thread removes its files. Needs
   `forum_images.sql` first (for the bucket). Until it runs, the "Add photo" button is not shown on replies and comments.
+- `sm_evaluations.sql`: evaluations of Senior Managers, and the HR Director. Three new form kinds in the Performance
+  Management System: a Senior Manager's self-assessment (read by that Senior Manager and the Administrator), the employees'
+  "Direct Report's Evaluation" of the Senior Manager of THEIR OWN department (the employee's name is recorded; read by Total
+  Rewards and the Administrator / HR Director, not by the Senior Manager), and the HR Director's evaluation of
+  each Senior Manager (administrators only). The HR Director is an administrator account with a label (Accounts tab > Role >
+  HR Director), so it has the same access as the Administrator everywhere. Needs the evaluation SQL (phase5 ... phase10) first.
+  Until it runs, nothing changes: the new form kinds cannot be saved and "HR Director" asks you to run it. The database tests
+  (`scripts/test-sql-evaluations.sh`, run by CI) check these rules and that Self, Peer and Manager evaluations are unchanged.
 
 - `grievances.sql`: the Grievances system for Legal Compliance (tables, ticket numbers, the access rules, and the
   Grievances card on the Legal Compliance page). Until it runs, nothing shows: employees see no Grievances panel and

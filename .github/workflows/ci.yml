@@ -29,3 +29,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: ./scripts/test-sql.sh
+      - run: ./scripts/test-sql-evaluations.sh

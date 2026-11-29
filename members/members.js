@@ -296,8 +296,10 @@
     var dep = await sb.from('profiles').select('department').eq('id', session.user.id).maybeSingle();
     state.deptKnown = !dep.error && !!dep.data;
     p.department = state.deptKnown ? dep.data.department || null : null;
+    var hr = await sb.from('profiles').select('hr_director').eq('id', session.user.id).maybeSingle();   // not there until supabase/sm_evaluations.sql has run
+    p.hr_director = !hr.error && !!hr.data && hr.data.hr_director === true;
     state.profile = p;
-    state.isAdmin = p.role === 'admin';   // the hidden owner: also sets roles and departments
+    state.isAdmin = p.role === 'admin';   // the hidden owner (and the HR Director, who has the same access): also sets roles and departments
     state.canUse = true;                   // every Senior Manager and the owner: the Accounts tab
     state.can201 = state.isAdmin || !state.deptKnown || FILE_DEPTS.indexOf(p.department) !== -1;
     applyAccess();
@@ -1159,11 +1161,14 @@
   var people = [];
   var showInactive = false;
 
+  /* The HR Director is an administrator account with a label (profiles.hr_director, supabase/sm_evaluations.sql): same access as the Administrator */
+  function roleLabel(p) { return p.role === 'admin' ? (p.hr_director ? 'HR Director' : 'Administrator') : 'Senior Manager'; }
   function roleControl(p, label, me) {
-    if (!state.isAdmin) return '<div class="pfield"><span class="plabel">Role</span><span class="pctl"><span class="role-tag">' + (p.role === 'admin' ? 'Administrator' : 'Senior Manager') + '</span></span></div>';
+    if (!state.isAdmin) return '<div class="pfield"><span class="plabel">Role</span><span class="pctl"><span class="role-tag">' + roleLabel(p) + '</span></span></div>';
     return '<label class="pfield"><span class="plabel">Role</span><select data-act="role" aria-label="Role for ' + label + '"' + (me ? ' disabled' : '') + '>' +
       '<option value="senior_manager"' + (p.role === 'senior_manager' ? ' selected' : '') + '>Senior Manager</option>' +
-      '<option value="admin"' + (p.role === 'admin' ? ' selected' : '') + '>Administrator</option></select></label>';
+      '<option value="admin"' + (p.role === 'admin' && !p.hr_director ? ' selected' : '') + '>Administrator</option>' +
+      '<option value="hr_director"' + (p.role === 'admin' && p.hr_director ? ' selected' : '') + '>HR Director</option></select></label>';
   }
 
   /* Department: the Administrator picks it; everyone else just sees it. Hidden until the database
@@ -1223,7 +1228,7 @@
       return sb.from('profiles').select(c).eq('hidden', false).order('created_at', { ascending: true });
     };
     /* the picture and department columns aren't there until the database updates are run */
-    var res = null, extras = [',avatar,department', ',department', ',avatar', ''];
+    var res = null, extras = [',avatar,department,hr_director', ',avatar,department', ',department', ',avatar', ''];
     for (var k = 0; k < extras.length; k++) {
       res = await load(cols + extras[k]);
       if (!res.error) break;
@@ -1274,11 +1279,15 @@
     if (!sel) return;
     var li = sel.closest('li'), id = li.dataset.id;
     var isDept = sel.dataset.act === 'dept';
-    var patch = isDept ? { department: sel.value || null } : { role: sel.value };
+    // "HR Director" is the administrator role plus a label; the label column only exists once supabase/sm_evaluations.sql has run
+    var v = sel.value, hrKnown = people.some(function (p) { return p.hr_director !== undefined; });
+    if (!isDept && v === 'hr_director' && !hrKnown) { toast('Run the one-time update supabase/sm_evaluations.sql first, then try again.', 'bad'); loadPeople(); return; }
+    var rolePatch = v === 'hr_director' ? { role: 'admin', hr_director: true } : Object.assign({ role: v }, hrKnown ? { hr_director: false } : {});
+    var patch = isDept ? { department: v || null } : rolePatch;
     if (await updateProfile(id, patch)) {
-      logAction(isDept ? 'account.department' : 'account.role', li.dataset.email, isDept ? { department: sel.value || null } : { role: sel.value });
+      logAction(isDept ? 'account.department' : 'account.role', li.dataset.email, isDept ? { department: v || null } : { role: v });
       var who = people.filter(function (p) { return p.id === id; })[0];
-      if (who) { if (isDept) who.department = sel.value || null; else who.role = sel.value; }
+      if (who) { if (isDept) who.department = v || null; else { who.role = rolePatch.role; if (hrKnown) who.hr_director = !!rolePatch.hr_director; } }
     } else {
       loadPeople();
     }
@@ -1327,7 +1336,7 @@
     pf.photo = photoOf(p);
     $('#pf-name').value = p.full_name || '';
     $('#pf-email').value = p.email || '';
-    $('#pf-role').textContent = p.role === 'admin' ? 'Administrator' : 'Senior Manager';
+    $('#pf-role').textContent = roleLabel(p);
     $('#pf-dept').textContent = p.role === 'admin' ? 'All departments' : !state.deptKnown ? 'Not available' : p.department ? DEPTS[p.department] || p.department : 'Not set';
     $('#pf-since').textContent = fmtDate(p.created_at) || 'Not available';
     note($('#profile-msg'), '');

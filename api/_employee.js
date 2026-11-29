@@ -365,15 +365,21 @@ async function deptOf(eid) {
 /* A form is for everyone (no department) or for one department. */
 const formFits = (f, dept) => !f.department || f.department === dept;
 
+/* The active Senior Managers of a department (their accounts, not employees): { id, name } */
+async function seniorManagersOf(dept) {
+  const r = await rest('GET', `profiles?role=eq.senior_manager&department=eq.${dept}&active=eq.true&hidden=eq.false&select=id,full_name,email&order=full_name&limit=50`);
+  return list(r).map((p) => ({ id: p.id, name: String(p.full_name || '').trim() || String(p.email || '').split('@')[0] || 'Senior Manager' }));
+}
+
 async function evaluationForms(eid) {
   const today = manilaDate();
   const cols = 'id,title,description,category,period,scale_max,labels,criteria,opens_on,closes_on';
-  let r = await rest('GET', `scorecards?active=eq.true&category=in.(self,peer)&select=${cols},department&order=created_at.desc&limit=50`);
+  let r = await rest('GET', `scorecards?active=eq.true&category=in.(self,peer,upward)&select=${cols},department&order=created_at.desc&limit=50`);
   if (!r.ok) r = await rest('GET', `scorecards?active=eq.true&category=in.(self,peer)&select=${cols}&order=created_at.desc&limit=50`);   // before phase10.sql
   const dept = await deptOf(eid);
   // Before supabase/phase6.sql has been run there is simply nothing to show.
   const forms = list(r).filter((f) => (!f.opens_on || f.opens_on <= today) && (!f.closes_on || f.closes_on >= today) && formFits(f, dept));
-  if (!forms.length) return { self: [], peer: [], department: dept };
+  if (!forms.length) return { self: [], peer: [], upward: [], department: dept };
   const hasPeer = forms.some((f) => f.category === 'peer');
   const [mine, given, mates] = await Promise.all([
     rest('GET', `evaluations?employee_id=eq.${eid}&category=eq.self&select=scorecard_id,status,criteria,overall_comment`),
@@ -389,7 +395,23 @@ async function evaluationForms(eid) {
     labels: Array.isArray(f.labels) ? f.labels.map((l) => String(l || '')) : [], questions: questionsOf(f),
     closes_on: f.closes_on || null
   });
+  // "Direct Report's Evaluation": the Senior Manager(s) of the employee's OWN department, and how many of them this employee has done
+  // (supabase/sm_evaluations.sql). Only the names are shown; what was written never comes back to the employee.
+  const upForms = forms.filter((f) => f.category === 'upward');
+  let upward = [];
+  if (upForms.length && dept) {
+    const [sms, sent] = await Promise.all([
+      seniorManagersOf(dept),
+      rest('GET', `evaluations?evaluator_employee_id=eq.${eid}&category=eq.upward&scorecard_id=in.(${upForms.map((f) => f.id).join(',')})&select=scorecard_id,subject_profile_id&limit=500`)
+    ]);
+    const done = {};
+    list(sent).forEach((x) => { done[x.scorecard_id] = (done[x.scorecard_id] || 0) + 1; });
+    upward = upForms.map((f) => Object.assign(shape(f), { total: sms.length, done: Math.min(done[f.id] || 0, sms.length) }));
+  } else if (upForms.length) {
+    upward = upForms.map((f) => Object.assign(shape(f), { total: 0, done: 0 }));
+  }
   return {
+    upward,
     self: forms.filter((f) => f.category === 'self').map((f) => {
       const o = own[f.id];
       return Object.assign(shape(f), {
@@ -527,7 +549,7 @@ async function forumFeed(eid) {
 
 module.exports = {
   list, namesOf, photoPack, catView, byline, ANON_NAME, isAnon, publicIds, evaluationForms, deptOf, formFits, DEPTS, questionsOf, qType, isScored, hasOptions, optionsOf, attendanceRecent, learningSummary, forumFeed,
-  ID_RE, CODE_DAYS, ANON, URL_BASE, signUrl, signedImages, signImageUpload, storedImageSize, deptFilter, threadsGet, visibleThread, manilaDate,
+  ID_RE, CODE_DAYS, ANON, URL_BASE, signUrl, signedImages, seniorManagersOf, signImageUpload, storedImageSize, deptFilter, threadsGet, visibleThread, manilaDate,
   configured, send, svc, rest, readJson, foreignOrigin, makeToken, hashPin, checkPin, burnTime, sameText,
   normalizeId, normalizeCode, makeCode, showCode, codeHash, pinProblem,
   setSession, clearSession, currentEmployee, ipHash, deviceBlocked, noteAttempt, noteFailure, isLocked,

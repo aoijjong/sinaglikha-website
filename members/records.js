@@ -27,7 +27,14 @@
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var I = window.SngIcon, IB = window.SngIconButton;
   var rc = { people: [], rows: [], kind: '', evsub: 'manager', counts: null, ready: false, failed: false, token: 0 };
-  var EVSUBS = [['manager', 'Manager'], ['self', 'Self'], ['peer', 'Peer'], ['files', 'Uploaded files']];
+  /* the kinds of evaluation result, as tabs: Total Rewards and the Administrator see what employees wrote about their Senior Managers
+     (anonymous); a Senior Manager's own self-assessment is read by them (and the Administrator); the HR Director's evaluations are for administrators */
+  function evSubs() {
+    var subs = [['manager', 'Manager'], ['self', 'Self'], ['peer', 'Peer'], ['upward', 'Direct Reports'], ['sm_self', 'SM Self']];
+    if (state.isAdmin) subs.push(['director', 'HR Director']);
+    subs.push(['files', 'Uploaded files']);
+    return subs;
+  }
 
   function dept() { return state.profile && state.profile.department; }
   function viewKinds() {
@@ -72,7 +79,7 @@
     // Evaluation Results: the evaluations written on the site, by category, then the uploaded files
     var sub = $('#rc-evsub');
     sub.hidden = rc.kind !== 'evaluation';
-    sub.innerHTML = rc.kind !== 'evaluation' ? '' : EVSUBS.map(function (c) {
+    sub.innerHTML = rc.kind !== 'evaluation' ? '' : evSubs().map(function (c) {
       var n = rc.counts ? rc.counts[c[0]] : null;
       return '<button class="ut" type="button" role="tab" data-evsub="' + c[0] + '" aria-selected="' + (rc.evsub === c[0]) + '">' + c[1] + (n === null || n === undefined ? '' : '<small>' + n + '</small>') + '</button>';
     }).join('');
@@ -90,9 +97,9 @@
     ]);
     countsBusy = false;
     if (r[0].error && r[1].error) return;
-    var c = { manager: 0, self: 0, peer: 0, files: (r[1].data || []).length };
+    var c = { manager: 0, self: 0, peer: 0, upward: 0, sm_self: 0, director: 0, files: (r[1].data || []).length };
     (r[0].data || []).forEach(function (x) { if (c[x.category] !== undefined) c[x.category]++; });
-    var changed = !rc.counts || ['manager', 'self', 'peer', 'files'].some(function (k) { return rc.counts[k] !== c[k]; });
+    var changed = !rc.counts || ['manager', 'self', 'peer', 'upward', 'sm_self', 'director', 'files'].some(function (k) { return rc.counts[k] !== c[k]; });
     rc.counts = c;
     if (changed && rc.kind === 'evaluation') {
       Array.prototype.forEach.call($('#rc-evsub').querySelectorAll('[data-evsub]'), function (b) {

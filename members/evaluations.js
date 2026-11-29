@@ -29,10 +29,14 @@
   var CATS = {
     self: { name: 'Self', long: 'Self-assessment', who: 'Every employee, about themselves. Shown on their dashboard.' },
     peer: { name: 'Peer', long: 'Peer evaluation', who: 'Any employee, about the teammates in their own department. Optional.' },
-    manager: { name: 'Manager', long: 'Manager evaluation', who: 'The Senior Managers of a department, about each of its employees.' }
+    manager: { name: 'Manager', long: 'Manager evaluation', who: 'The Senior Managers of a department, about each of its employees.' },
+    sm_self: { name: 'SM Self', long: 'Self-assessment (Senior Manager)', who: 'A Senior Manager, about themselves. Only they (and the Administrator) can read it.' },
+    upward: { name: 'Direct Reports', long: "Direct Report's evaluation", who: 'Employees, about the Senior Manager of their own department. Total Rewards and the HR Director read it, names included.' },
+    director: { name: 'HR Director', long: "HR Director's evaluation", who: 'The HR Director, about each Senior Manager. Only the Administrator / HR Director can read it.' }
   };
-  var COLS = 'id,employee_id,scorecard_id,scorecard_title,period,scale_max,criteria,overall_comment,status,category,evaluator_id,evaluator_employee_id,evaluator_name,finalized_at,created_at,updated_at';
-  var ev = { box: null, ctx: null, mode: 'pms', view: 'list', tab: 'evals', cat: 'manager', cards: [], rows: [], people: [], failed: false, q: '', cur: null, card: null, dept: '' };
+  var SM_CATS = ['sm_self', 'upward', 'director'];   // evaluations OF Senior Managers: the person evaluated is an account, not an employee
+  var COLS = 'id,employee_id,subject_profile_id,scorecard_id,scorecard_title,period,scale_max,criteria,overall_comment,status,category,evaluator_id,evaluator_employee_id,evaluator_name,finalized_at,created_at,updated_at';
+  var ev = { box: null, ctx: null, mode: 'pms', view: 'list', tab: 'evals', cat: 'manager', cards: [], rows: [], people: [], sms: [], failed: false, q: '', cur: null, card: null, dept: '' };
   var bd = null;   // the form being built
   var tm = null;   // the team evaluation in progress: { card, people, rows, i, qs, over, final, dirty, summary }
   function depts() { return app.depts || {}; }
@@ -48,7 +52,13 @@
   function newId() {
     return window.crypto && crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
   }
-  function person(id) { return ev.people.filter(function (p) { return p.id === id; })[0] || null; }
+  function person(id) {
+    return ev.people.filter(function (p) { return p.id === id; })[0] || ev.sms.filter(function (p) { return p.id === id; })[0] || null;
+  }
+  /* who an evaluation is about: an employee, or (for the Senior Manager forms) a Senior Manager's account */
+  function subjectId(r) { return r.employee_id || r.subject_profile_id; }
+  /* a short tag for the activity log: the employee number, or the Senior Manager's name */
+  function tag(p, r) { return p ? p.employee_no || p.full_name : subjectId(r); }
   function num(v) { var n = Number(v); return isFinite(n) ? n : 0; }
   function today() { return new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10); }
   function fmtDay(iso) {
@@ -73,13 +83,18 @@
     var r = await Promise.all([
       sb.from('scorecards').select('*').order('created_at', { ascending: false }).limit(200),
       sb.from('evaluations').select(COLS).order('updated_at', { ascending: false }).limit(1000),
-      sb.rpc('employee_options')
+      sb.rpc('employee_options'),
+      sb.rpc('senior_manager_options')
     ]);
     busy('');
     ev.failed = !!(r[0].error || r[1].error);
     ev.cards = r[0].error ? [] : r[0].data || [];
     ev.rows = r[1].error ? [] : r[1].data || [];
     ev.people = r[2].error || !Array.isArray(r[2].data) ? [] : r[2].data;
+    // the Senior Managers, who can be the person evaluated (supabase/sm_evaluations.sql); shaped like an employee so one list serves both
+    ev.sms = r[3].error || !Array.isArray(r[3].data) ? [] : r[3].data.map(function (x) {
+      return { id: x.id, employee_no: '', full_name: x.full_name, position: 'Senior Manager', department: x.department, active: x.active, sm: true };
+    });
   }
   async function reloadAndDraw() { await load(); drawList(); }
 
@@ -136,7 +151,10 @@
       var c = CATS[ev.cat] || CATS.manager;
       $('#ev-note', ev.box).textContent = ev.cat === 'manager'
         ? 'Manager evaluations of employees, written by the Senior Managers.'
-        : ev.cat === 'self' ? 'Self-assessments by the employees.' : 'Peer evaluations. The colleague never sees who wrote them.';
+        : ev.cat === 'self' ? 'Self-assessments by the employees.'
+        : ev.cat === 'sm_self' ? 'Self-assessments by the Senior Managers. Each Senior Manager reads only their own.'
+        : ev.cat === 'upward' ? 'What employees wrote about the Senior Manager of their own department, with the employee\u2019s name. The Senior Manager does not see these.'
+        : ev.cat === 'director' ? 'The HR Director\u2019s evaluations of the Senior Managers.' : 'Peer evaluations. The colleague never sees who wrote them.';
       drawHeading();
       drawActions();
       drawRows();
@@ -156,15 +174,26 @@
 
   /* ---------- the team panel: one card for each open form of your department, with how far along you are ---------- */
   function usableForms() {
-    return ev.cards.filter(function (c) { return c.category === 'manager' && isOpen(c) && c.department && (state.isAdmin || c.department === myDept()) && (!ev.dept || c.department === ev.dept); });
+    return ev.cards.filter(function (c) {
+      if (!isOpen(c)) return false;
+      if (c.category === 'manager') return c.department && (state.isAdmin || c.department === myDept()) && (!ev.dept || c.department === ev.dept);
+      if (c.category === 'sm_self') return !state.isAdmin && (!c.department || c.department === myDept());   // a Senior Manager's own
+      if (c.category === 'director') return !!state.isAdmin;                                                  // the HR Director / Administrator
+      return false;
+    });
   }
   function teamOf(c) {
+    if (c.category === 'director') return ev.sms.filter(function (x) { return x.active; }).sort(function (a, z) { return a.full_name.localeCompare(z.full_name); });
+    if (c.category === 'sm_self') return ev.sms.filter(function (x) { return x.id === myId(); });
     return ev.people.filter(function (x) { return x.active && x.department === c.department; })
       .sort(function (a, z) { return a.full_name.localeCompare(z.full_name); });
   }
   function myRowsFor(c) {
-    return ev.rows.filter(function (r) { return r.category === 'manager' && r.scorecard_id === c.id && r.period === c.period && r.evaluator_id === myId(); });
+    return ev.rows.filter(function (r) { return r.category === c.category && r.scorecard_id === c.id && r.period === c.period && r.evaluator_id === myId(); });
   }
+  /* the words around a form: who it is about */
+  function aboutWho(c) { return c.category === 'director' ? 'Senior Manager' : c.category === 'sm_self' ? 'Yourself' : 'Employee'; }
+  function teamMeta(c) { return c.category === 'director' ? 'All Senior Managers' : c.category === 'sm_self' ? 'About yourself' : deptName(c.department); }
   function drawTeamPanel() {
     var box = $('#ev-team', ev.box);
     if (!box || ev.mode !== 'pms') return;
@@ -181,16 +210,16 @@
     }
     box.innerHTML = '<div class="tm-cards">' + forms.map(function (c) {
       var team = teamOf(c), mine = myRowsFor(c);
-      var done = team.filter(function (x) { return mine.some(function (r) { return r.employee_id === x.id && r.status === 'final'; }); }).length;
-      var started = team.filter(function (x) { return mine.some(function (r) { return r.employee_id === x.id; }); }).length;
+      var done = team.filter(function (x) { return mine.some(function (r) { return subjectId(r) === x.id && r.status === 'final'; }); }).length;
+      var started = team.filter(function (x) { return mine.some(function (r) { return subjectId(r) === x.id; }); }).length;
       var pct = team.length ? Math.round((done / team.length) * 100) : 0;
-      var meta = [deptName(c.department), c.period, c.closes_on ? 'Closes ' + fmtDate(c.closes_on) : ''].filter(Boolean).join(' \u00b7 ');
+      var meta = [teamMeta(c), c.period, c.closes_on ? 'Closes ' + fmtDate(c.closes_on) : ''].filter(Boolean).join(' \u00b7 ');
       var label = !team.length ? '' : done === team.length ? 'Review' : started ? 'Continue' : 'Start';
       return '<div class="tm-card"><div class="tm-top"><span class="lico">' + I('clipboard') + '</span><div class="tm-t"><b>' + esc(c.title) + '</b><span>' + esc(meta) + '</span></div></div>' +
         (team.length
           ? '<div class="tm-prog"><div class="tm-bar" role="progressbar" aria-valuemin="0" aria-valuemax="' + team.length + '" aria-valuenow="' + done + '"><i style="width:' + pct + '%"></i></div><span>' + done + ' of ' + team.length + ' evaluated</span></div>' +
             '<button class="btn btn-primary btn-sm" type="button" data-a="team-open" data-id="' + esc(c.id) + '">' + label + '</button>'
-          : '<p class="tm-none">No employees are in ' + esc(deptName(c.department)) + ' yet. Staffing and Recruitment sets each employee\u2019s department in the Employee Directory.</p>') +
+          : '<p class="tm-none">' + (c.category === 'manager' ? 'No employees are in ' + esc(deptName(c.department)) + ' yet. Staffing and Recruitment sets each employee\u2019s department in the Employee Directory.' : 'There is nobody to evaluate here yet.') + '</p>') +
         '</div>';
     }).join('') + '</div>';
   }
@@ -206,19 +235,26 @@
   function visibleRows() {
     var q = ev.q.trim().toLowerCase();
     return ev.rows.filter(function (r) {
-      if (ev.cat !== 'all' && r.category !== ev.cat) return false;
-      var p = person(r.employee_id);
+      // the Performance Management System page lists the evaluations you write; the Records tab lists one category at a time
+      if (ev.mode === 'pms' ? ['manager', 'sm_self', 'director'].indexOf(r.category) === -1 : (ev.cat !== 'all' && r.category !== ev.cat)) return false;
+      var p = person(subjectId(r));
       if (ev.dept && (!p || p.department !== ev.dept)) return false;
-      return !q || (p && (p.full_name.toLowerCase().indexOf(q) !== -1 || p.employee_no.toLowerCase().indexOf(q) !== -1)) ||
+      return !q || (p && (p.full_name.toLowerCase().indexOf(q) !== -1 || String(p.employee_no || '').toLowerCase().indexOf(q) !== -1)) ||
         r.scorecard_title.toLowerCase().indexOf(q) !== -1 || r.period.toLowerCase().indexOf(q) !== -1 || (r.evaluator_name || '').toLowerCase().indexOf(q) !== -1;
     });
   }
   function editable(r) {
-    return r.category === 'manager' && r.status === 'draft' && (r.evaluator_id === myId() || canBuild());
+    if (r.status !== 'draft') return false;
+    if (r.category === 'manager') return r.evaluator_id === myId() || canBuild();
+    if (r.category === 'sm_self') return r.evaluator_id === myId();
+    if (r.category === 'director') return !!state.isAdmin;
+    return false;
   }
   function deletable(r) {
     if (r.category === 'manager') return r.evaluator_id === myId() || canBuild();
-    return canBuild();
+    if (r.category === 'sm_self') return r.status === 'draft' && r.evaluator_id === myId();
+    if (r.category === 'director') return !!state.isAdmin;
+    return canBuild();   // self, peer and the employees' evaluations of Senior Managers
   }
 
   function drawRows() {
@@ -251,16 +287,16 @@
     }
     var list = visibleRows();
     rows.innerHTML = list.map(function (r) {
-      var p = person(r.employee_id), cat = CATS[r.category] || CATS.manager;
-      var by = r.category === 'self' ? '' : r.evaluator_name ? 'by ' + r.evaluator_name : '';
+      var p = person(subjectId(r)), cat = CATS[r.category] || CATS.manager;
+      var by = r.category === 'self' || r.category === 'sm_self' ? '' : r.evaluator_name ? 'by ' + r.evaluator_name : '';
       var meta = [r.scorecard_title, p && p.department ? deptName(p.department) : '', r.period, by].filter(Boolean).join(' · ');
       return '<li class="lrow" data-id="' + esc(r.id) + '"><button class="lmain" type="button" data-a="open-eval"><span class="lico">' + I('clipboard') + '</span><span class="ltext"><span class="lname">' +
-        esc(p ? p.full_name : 'Unknown employee') + (p ? ' (' + esc(p.employee_no) + ')' : '') + '</span><span class="lmeta">' + esc(meta) + '</span></span></button>' +
+        esc(p ? p.full_name : SM_CATS.indexOf(r.category) !== -1 ? 'Unknown Senior Manager' : 'Unknown employee') + (p && p.employee_no ? ' (' + esc(p.employee_no) + ')' : '') + '</span><span class="lmeta">' + esc(meta) + '</span></span></button>' +
         '<div class="lside"><span class="chip plain">' + esc(cat.name) + '</span><span class="chip ' + (r.status === 'final' ? 's-published' : 's-draft') + '">' + (r.status === 'final' ? 'Final' : 'Draft') + '</span><div class="lacts">' +
         (deletable(r) ? IB('trash', 'Delete this evaluation', { 'data-a': 'del-eval' }, 'danger') : '') + '</div></div></li>';
     }).join('');
     if (!ev.rows.length) {
-      empty.innerHTML = emptyHtml('clipboard', 'No evaluations yet', ev.mode === 'pms' ? 'Press Start on a form above to evaluate your team.' : 'None have been submitted yet.');
+      empty.innerHTML = emptyHtml('clipboard', 'No evaluations yet', ev.mode === 'pms' ? 'Press Start on a form above to begin.' : 'None have been submitted yet.');
       empty.hidden = false;
     } else if (!list.length) {
       empty.innerHTML = emptyHtml('search', 'Nothing matches', 'Try another search or category.');
@@ -372,11 +408,14 @@
     if (bd.category === 'manager') return 'Only the Senior Managers of this department can use the form. They answer it for each employee of the department, one after another.';
     if (bd.category === 'peer') return 'Employees always evaluate teammates of their own department. Choose a department to show the form to that department only, or leave it on All departments.';
     if (bd.category === 'self') return 'Choose a department to show the form to that department only, or leave it on All departments.';
+    if (bd.category === 'upward') return 'Employees evaluate the Senior Manager of their OWN department. Leave it on All departments to show the form to everyone (each employee evaluates their own department\u2019s Senior Manager), or choose one department.';
+    if (bd.category === 'sm_self') return 'Every Senior Manager fills in their own. Choose a department to show the form to that department\u2019s Senior Managers only, or leave it on All departments.';
+    if (bd.category === 'director') return 'The HR Director fills it in for each Senior Manager. A department does not apply.';
     return 'Choose who fills in this form first.';
   }
 
   function drawBuilder() {
-    var cats = ['self', 'peer', 'manager'].map(function (k) {
+    var cats = ['self', 'peer', 'manager', 'sm_self', 'upward', 'director'].map(function (k) {
       return '<button class="gf-cat" type="button" data-cat-pick="' + k + '" aria-pressed="' + (bd.category === k) + '"' + (bd.id ? ' disabled' : '') + '><b>' + CATS[k].long + '</b><small>' + esc(CATS[k].who) + '</small></button>';
     }).join('');
     var qs = bd.questions.map(function (q, i) {
@@ -485,7 +524,7 @@
     var fields = {
       title: bd.title.trim(), description: bd.description.trim(), scale_max: bd.scale_max,
       labels: bd.labels.slice(0, bd.scale_max).map(function (l) { return l || ''; }), criteria: qs,
-      period: bd.period.trim(), department: bd.department || null, opens_on: bd.opens_on || null, closes_on: bd.closes_on || null
+      period: bd.period.trim(), department: bd.category === 'director' ? null : bd.department || null, opens_on: bd.opens_on || null, closes_on: bd.closes_on || null
     };
     var save = $('#bd-save', ev.box);
     save.disabled = true;
@@ -537,9 +576,9 @@
 
   function openTeam(card) {
     var people = teamOf(card);
-    if (!people.length) { toast('Nobody is in ' + deptName(card.department) + ' yet.', 'bad'); return; }
+    if (!people.length) { toast(card.category === 'manager' ? 'Nobody is in ' + deptName(card.department) + ' yet.' : card.category === 'sm_self' ? "Your account isn't listed as a Senior Manager." : 'There are no Senior Managers to evaluate yet.', 'bad'); return; }
     var rows = {};
-    myRowsFor(card).forEach(function (r) { rows[r.employee_id] = r; });
+    myRowsFor(card).forEach(function (r) { rows[subjectId(r)] = r; });
     // pick up where you left off: the first employee who is not finalised yet
     var at = 0;
     for (var k = 0; k < people.length; k++) { if (!rows[people[k].id] || rows[people[k].id].status !== 'final') { at = k; break; } at = k; }
@@ -580,11 +619,11 @@
     var p = tm.people[tm.i], last = tm.i === tm.people.length - 1, ro = tm.final;
     var done = tm.people.filter(function (x) { return tm.rows[x.id] && tm.rows[x.id].status === 'final'; }).length;
     var st = teamState(p.id);
-    ev.box.innerHTML = teamHead(deptName(tm.card.department) + ' \u00b7 ' + tm.card.period) +
+    ev.box.innerHTML = teamHead(teamMeta(tm.card) + ' \u00b7 ' + tm.card.period) +
       '<div class="gf">' +
-      '<div class="gf-card head tm-who"><div class="tm-count">Employee ' + (tm.i + 1) + ' of ' + tm.people.length + '<span>' + done + ' finalised</span></div>' + stepper() +
+      '<div class="gf-card head tm-who"><div class="tm-count">' + (tm.card.category === 'sm_self' ? 'Your self-assessment' : (tm.card.category === 'director' ? 'Senior Manager ' : 'Employee ') + (tm.i + 1) + ' of ' + tm.people.length) + '<span>' + done + ' finalised</span></div>' + (tm.people.length > 1 ? stepper() : '') +
       '<div class="tm-emp"><span class="tm-av" aria-hidden="true">' + esc(initialsOf(p.full_name)) + '</span><div><h1 class="gf-h1">' + esc(p.full_name) + '</h1><div class="gf-meta">' +
-      esc([p.employee_no, p.position].filter(Boolean).join(' \u00b7 ')) + '</div></div><span class="chip ' + st[0] + '">' + st[1] + '</span></div>' +
+      esc([p.employee_no, p.position, p.sm && p.department ? deptName(p.department) : ''].filter(Boolean).join(' \u00b7 ')) + '</div></div><span class="chip ' + st[0] + '">' + st[1] + '</span></div>' +
       (tm.card.description ? '<div class="gf-desc">' + esc(tm.card.description) + '</div>' : '') +
       (ro ? '' : '<div class="gf-req">* Required</div>') + '</div>' +
       tm.qs.map(function (c, k) { return F.card(c, teamCtx(), ro, k); }).join('') +
@@ -601,14 +640,14 @@
     var n = tm.people.length, fin = 0, dr = 0;
     tm.people.forEach(function (x) { var r = tm.rows[x.id]; if (r && r.status === 'final') fin++; else if (r) dr++; });
     var left = n - fin - dr;
-    ev.box.innerHTML = teamHead(deptName(tm.card.department) + ' \u00b7 ' + tm.card.period) +
-      '<div class="gf"><div class="gf-card head"><h1 class="gf-h1">' + (fin === n ? 'Everyone is evaluated' : 'Team summary') + '</h1>' +
+    ev.box.innerHTML = teamHead(teamMeta(tm.card) + ' \u00b7 ' + tm.card.period) +
+      '<div class="gf"><div class="gf-card head"><h1 class="gf-h1">' + (fin === n ? (tm.card.category === 'sm_self' ? 'Your self-assessment is done' : 'Everyone is evaluated') : tm.card.category === 'sm_self' ? 'Your self-assessment' : 'Team summary') + '</h1>' +
       '<div class="gf-meta">' + fin + ' finalised' + (dr ? ' \u00b7 ' + dr + ' draft' + (dr === 1 ? '' : 's') : '') + (left ? ' \u00b7 ' + left + ' not started' : '') + '</div>' +
       '<div class="tm-prog" style="margin-top:12px"><div class="tm-bar"><i style="width:' + Math.round((fin / n) * 100) + '%"></i></div><span>' + fin + ' of ' + n + '</span></div></div>' +
       '<div class="gf-card"><ul class="rows tm-sum">' + tm.people.map(function (x, k) {
         var st = teamState(x.id);
         return '<li class="lrow"><button class="lmain" type="button" data-ti="' + k + '"><span class="lico">' + esc(initialsOf(x.full_name)) + '</span><span class="ltext"><span class="lname">' + esc(x.full_name) +
-          '</span><span class="lmeta">' + esc([x.employee_no, x.position].filter(Boolean).join(' \u00b7 ')) + '</span></span></button><div class="lside"><span class="chip ' + st[0] + '">' + st[1] + '</span></div></li>';
+          '</span><span class="lmeta">' + esc([x.employee_no, x.position, x.sm && x.department ? deptName(x.department) : ''].filter(Boolean).join(' \u00b7 ')) + '</span></span></button><div class="lside"><span class="chip ' + st[0] + '">' + st[1] + '</span></div></li>';
       }).join('') + '</ul></div>' +
       '<div class="gf-bar"><div class="l"><button class="btn btn-ghost btn-sm" type="button" data-a="team-prev-sum">' + (left || dr ? 'Continue evaluating' : 'Review again') + '</button></div><div class="r"><button class="btn btn-primary btn-sm" type="button" data-a="team-back">Done</button></div></div></div>';
   }
@@ -632,7 +671,7 @@
     var fields = { criteria: tm.qs, overall_comment: tm.over, status: finalise ? 'final' : 'draft' };
     var res = r
       ? await sb.from('evaluations').update(fields).eq('id', r.id).select(COLS).maybeSingle()
-      : await sb.from('evaluations').insert(Object.assign({ employee_id: p.id, scorecard_id: card.id, scorecard_title: card.title, period: card.period, scale_max: card.scale_max }, fields)).select(COLS).maybeSingle();
+      : await sb.from('evaluations').insert(Object.assign(SM_CATS.indexOf(card.category) !== -1 ? { subject_profile_id: p.id } : { employee_id: p.id }, { scorecard_id: card.id, scorecard_title: card.title, period: card.period, scale_max: card.scale_max }, fields)).select(COLS).maybeSingle();
     btns.forEach(function (x) { x.disabled = false; });
     if (res.error || !res.data) {
       showTeamErr("Couldn't save that. " + (res.error && res.error.message ? res.error.message : 'You may not have permission.'));
@@ -641,7 +680,7 @@
     tm.rows[p.id] = res.data;
     if (r) ev.rows = ev.rows.map(function (x) { return x.id === r.id ? res.data : x; }); else ev.rows.unshift(res.data);
     tm.dirty = false;
-    logAction(finalise ? 'evaluation.finalise' : 'evaluation.save', p.employee_no + ' / ' + card.period, { id: res.data.id });
+    logAction(finalise ? 'evaluation.finalise' : 'evaluation.save', tag(p, {}) + ' / ' + card.period, { id: res.data.id });
     return true;
   }
 
@@ -669,7 +708,7 @@
     if (!ok) return;
     var res = await sb.from('evaluations').update({ status: 'draft' }).eq('id', r.id).select(COLS).maybeSingle();
     if (res.error || !res.data) { toast("Couldn't reopen that. You may not have permission.", 'bad'); return; }
-    logAction('evaluation.reopen', p.employee_no + ' / ' + r.period, { id: r.id });
+    logAction('evaluation.reopen', tag(p, {}) + ' / ' + r.period, { id: r.id });
     tm.rows[p.id] = res.data;
     ev.rows = ev.rows.map(function (x) { return x.id === r.id ? res.data : x; });
     loadCurrent();
@@ -710,9 +749,9 @@
   function evalCtx() { return { scale_max: ev.cur.scale_max, labels: ev.card && Array.isArray(ev.card.labels) ? ev.card.labels : [] }; }
 
   function drawEval() {
-    var r = ev.cur, p = person(r.employee_id), cat = CATS[r.category] || CATS.manager;
+    var r = ev.cur, p = person(subjectId(r)), cat = CATS[r.category] || CATS.manager;
     var ro = !editable(r);
-    var by = r.category === 'self' ? 'Self-assessment by the employee' : cat.long + (r.evaluator_name ? ' by ' + r.evaluator_name : '');
+    var by = r.category === 'self' ? 'Self-assessment by the employee' : r.category === 'sm_self' ? 'Self-assessment by the Senior Manager' : r.category === 'upward' ? 'Evaluation of the Senior Manager' : cat.long + (r.evaluator_name ? ' by ' + r.evaluator_name : '');
     var meta = [p ? p.employee_no : '', r.scorecard_title, r.period, by].filter(Boolean);
     ev.box.innerHTML =
       '<div class="ph">' + IB('back', 'Back to the evaluations', { 'data-a': 'eval-back' }, 'line') + '<div class="ph-main"><h2>' + esc(p ? p.full_name : 'Employee') + '</h2><p class="sub">' + esc(cat.long) + '</p></div></div>' +
@@ -744,8 +783,8 @@
     var res = await sb.from('evaluations').update({ criteria: r.criteria, overall_comment: r.overall_comment, status: finalise ? 'final' : 'draft' }).eq('id', r.id).select(COLS).maybeSingle();
     btns.forEach(function (b) { if (b) b.disabled = false; });
     if (res.error || !res.data) { err.textContent = "Couldn't save that. " + (res.error && res.error.message ? res.error.message : 'You may not have permission.'); err.hidden = false; return; }
-    var p = person(r.employee_id);
-    logAction(finalise ? 'evaluation.finalise' : 'evaluation.save', (p ? p.employee_no : r.employee_id) + ' / ' + r.period, { id: r.id });
+    var p = person(subjectId(r));
+    logAction(finalise ? 'evaluation.finalise' : 'evaluation.save', tag(p, r) + ' / ' + r.period, { id: r.id });
     toast(finalise ? 'Evaluation finalised.' : 'Draft saved.', 'ok');
     await backToEvals();
   }
@@ -756,22 +795,22 @@
     if (!ok) return;
     var res = await sb.from('evaluations').update({ status: 'draft' }).eq('id', r.id).select(COLS).maybeSingle();
     if (res.error || !res.data) { toast("Couldn't reopen that. You may not have permission.", 'bad'); return; }
-    var p = person(r.employee_id);
-    logAction('evaluation.reopen', (p ? p.employee_no : r.employee_id) + ' / ' + r.period, { id: r.id });
+    var p = person(subjectId(r));
+    logAction('evaluation.reopen', tag(p, r) + ' / ' + r.period, { id: r.id });
     toast('Reopened as a draft.', 'ok');
     ev.rows = ev.rows.map(function (x) { return x.id === r.id ? res.data : x; });
     openEval(res.data);
   }
 
   async function removeEval(r) {
-    var p = person(r.employee_id);
+    var p = person(subjectId(r));
     var ok = await ask({ title: 'Delete This Evaluation?', text: 'The ' + (CATS[r.category] || CATS.manager).long.toLowerCase() + (p ? ' of ' + p.full_name : '') + (r.status === 'final' ? ' is finalised. It' : '') + ' will be permanently deleted. This is written to the activity log.', ok: 'Delete', danger: true });
     if (!ok) return;
     busy('Deleting…');
     var res = await sb.from('evaluations').delete().eq('id', r.id).select('id');
     busy('');
     if (res.error || !(res.data || []).length) { toast("Couldn't delete that. " + (res.error && res.error.message ? res.error.message : 'You may not have permission.'), 'bad'); return false; }
-    logAction('evaluation.delete', (p ? p.employee_no : r.employee_id) + ' / ' + r.period, { id: r.id });
+    logAction('evaluation.delete', tag(p, r) + ' / ' + r.period, { id: r.id });
     toast('Deleted.', 'ok');
     ev.rows = ev.rows.filter(function (x) { return x.id !== r.id; });
     if (ev.view === 'list') await reloadAndDraw();
@@ -800,7 +839,7 @@
     titles.forEach(function (t) { head.push(t + ' - rating', t + ' - comment'); });
     var lines = [head.map(csvCell).join(',')];
     list.forEach(function (r) {
-      var p = person(r.employee_id);
+      var p = person(subjectId(r));
       var row = [(CATS[r.category] || CATS.manager).name, p ? p.employee_no : '', p ? p.full_name : '', p && p.department ? deptName(p.department) : '', r.scorecard_title, r.period, r.status === 'final' ? 'Final' : 'Draft',
         r.scale_max, r.evaluator_name, fmtDay(r.finalized_at), r.overall_comment];
       titles.forEach(function (t) {
@@ -822,7 +861,7 @@
   }
 
   function printEval(r) {
-    var p = person(r.employee_id), card = ev.cards.filter(function (c) { return c.id === r.scorecard_id; })[0] || null, cat = CATS[r.category] || CATS.manager;
+    var p = person(subjectId(r)), card = ev.cards.filter(function (c) { return c.id === r.scorecard_id; })[0] || null, cat = CATS[r.category] || CATS.manager;
     var w = window.open('', '_blank');
     if (!w) { toast('Allow pop-ups to print or save a PDF.', 'bad'); return; }
     var rows = (r.criteria || []).map(function (c) {
@@ -847,7 +886,7 @@
     w.document.close();
     w.focus();
     setTimeout(function () { w.print(); }, 250);
-    logAction('evaluation.print', (p ? p.employee_no : r.employee_id) + ' / ' + r.period, { id: r.id });
+    logAction('evaluation.print', tag(p, r) + ' / ' + r.period, { id: r.id });
   }
 
   /* ---------- clicks ---------- */
