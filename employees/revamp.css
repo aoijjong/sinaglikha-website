@@ -281,3 +281,7 @@
 .rimgs{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .rimgs .pimg{border:0;padding:0;border-radius:12px;overflow:hidden;background:#F3ECE3;cursor:zoom-in;display:block;width:104px;height:104px}
 .rimgs .pimg img{width:100%;height:100%;object-fit:cover;display:block}
+
+/* a profile photo in place of initials on the evaluation lists (teammates, Senior Managers) */
+.ef-av.has-pic{overflow:hidden;padding:0;background:#F3E4CF}
+.ef-av.has-pic img{width:100%;height:100%;object-fit:cover;display:block}

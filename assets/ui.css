@@ -1302,3 +1302,6 @@ body.rd-busy{user-select:none;-webkit-user-select:none;cursor:grabbing}
 /* photos on a forum discussion, in the moderator view */
 .fshots{display:flex!important;flex-wrap:wrap;gap:8px;margin-top:8px;overflow:visible!important}
 .fshots img{width:88px;height:88px;object-fit:cover;border-radius:12px;display:block;background:#F3ECE3}
+/* a profile photo in place of initials (evaluations of Senior Managers) */
+.tm-av.has-pic,.lico.has-pic{overflow:hidden;padding:0;background:#F3E4CF}
+.tm-av.has-pic img,.lico.has-pic img{width:100%;height:100%;object-fit:cover;display:block}
