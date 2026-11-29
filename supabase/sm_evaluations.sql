@@ -65,6 +65,17 @@ create index if not exists evaluations_subject_idx on public.evaluations (subjec
 -- save an evaluation of a Senior Manager. (The person evaluated is fixed once saved: see evaluations_sm_after below.)
 grant insert (subject_profile_id) on public.evaluations to authenticated;
 
+-- An earlier draft of this file kept a separate list of who had sent an evaluation (evaluation_submissions). It is no longer used.
+-- If it is still there from that draft it is removed here, but only when it is empty, so nothing that was recorded can be lost.
+do $$
+declare n bigint;
+begin
+  if to_regclass('public.evaluation_submissions') is not null then
+    execute 'select count(*) from public.evaluation_submissions' into n;   -- run as text, so a missing table is never a problem
+    if n = 0 then drop table public.evaluation_submissions; end if;
+  end if;
+end $$;
+
 -- one evaluation per evaluator for each form, period and person evaluated (so an employee can evaluate a Senior Manager once)
 drop index if exists public.evaluations_one_per_evaluator;
 create unique index evaluations_one_per_evaluator on public.evaluations
