@@ -60,6 +60,14 @@
   function depts() { return app.depts || {}; }
   function deptName(k) { return k ? depts()[k] || k : ''; }
   function myDept() { return state.profile && state.profile.department ? state.profile.department : ''; }
+  /* a person's profile photo (a small JPEG kept with their account), or their initials when they have none */
+  function photoOf(p) {
+    return p && typeof p.avatar === 'string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/.test(p.avatar) ? p.avatar : '';
+  }
+  function picHtml(p) {
+    var src = photoOf(p);
+    return src ? '<img src="' + src + '" alt="">' : esc(initialsOf(p.full_name));
+  }
   function initialsOf(name) {
     var w = String(name || '').trim().split(/\s+/).filter(Boolean);
     return ((w[0] ? Array.from(w[0])[0] : '?') + (w.length > 1 ? Array.from(w[w.length - 1])[0] : '')).toUpperCase();
@@ -111,8 +119,13 @@
     ev.people = r[2].error || !Array.isArray(r[2].data) ? [] : r[2].data;
     // the Senior Managers, who can be the person evaluated (supabase/sm_evaluations.sql); shaped like an employee so one list serves both
     ev.sms = r[3].error || !Array.isArray(r[3].data) ? [] : r[3].data.map(function (x) {
-      return { id: x.id, employee_no: '', full_name: x.full_name, position: 'Senior Manager', department: x.department, active: x.active, sm: true };
+      return { id: x.id, employee_no: '', full_name: x.full_name, position: 'Senior Manager', department: x.department, active: x.active, sm: true, avatar: '' };
     });
+    // their profile photos (the picture column may not exist yet: then everyone keeps their initials)
+    if (ev.sms.length) {
+      var ph = await sb.from('profiles').select('id,avatar').in('id', ev.sms.map(function (x) { return x.id; })).limit(300);
+      if (!ph.error && Array.isArray(ph.data)) ph.data.forEach(function (x) { var s = ev.sms.filter(function (y) { return y.id === x.id; })[0]; if (s) s.avatar = x.avatar || ''; });
+    }
   }
   async function reloadAndDraw() { await load(); drawList(); }
 
@@ -654,7 +667,7 @@
     ev.box.innerHTML = teamHead(teamMeta(tm.card) + ' \u00b7 ' + tm.card.period) +
       '<div class="gf">' +
       '<div class="gf-card head tm-who"><div class="tm-count">' + (tm.card.category === 'sm_self' ? 'Your self-assessment' : (tm.card.category === 'director' ? 'Senior Manager ' : 'Employee ') + (tm.i + 1) + ' of ' + tm.people.length) + '<span>' + done + ' finalised</span></div>' + (tm.people.length > 1 ? stepper() : '') +
-      '<div class="tm-emp"><span class="tm-av" aria-hidden="true">' + esc(initialsOf(p.full_name)) + '</span><div><h1 class="gf-h1">' + esc(p.full_name) + '</h1><div class="gf-meta">' +
+      '<div class="tm-emp"><span class="tm-av' + (photoOf(p) ? ' has-pic' : '') + '" aria-hidden="true">' + picHtml(p) + '</span><div><h1 class="gf-h1">' + esc(p.full_name) + '</h1><div class="gf-meta">' +
       esc([p.employee_no, p.position, p.sm && p.department ? deptName(p.department) : ''].filter(Boolean).join(' \u00b7 ')) + '</div></div><span class="chip ' + st[0] + '">' + st[1] + '</span></div>' +
       (tm.card.description ? '<div class="gf-desc">' + esc(tm.card.description) + '</div>' : '') +
       (ro ? '' : '<div class="gf-req">* Required</div>') + '</div>' +
@@ -680,7 +693,7 @@
       '<div class="tm-prog" style="margin-top:12px"><div class="tm-bar"><i style="width:' + Math.round((fin / n) * 100) + '%"></i></div><span>' + fin + ' of ' + n + '</span></div></div>' +
       '<div class="gf-card"><ul class="rows tm-sum">' + tm.people.map(function (x, k) {
         var st = teamState(x.id);
-        return '<li class="lrow"><button class="lmain" type="button" data-ti="' + k + '"><span class="lico">' + esc(initialsOf(x.full_name)) + '</span><span class="ltext"><span class="lname">' + esc(x.full_name) +
+        return '<li class="lrow"><button class="lmain" type="button" data-ti="' + k + '"><span class="lico' + (photoOf(x) ? ' has-pic' : '') + '">' + picHtml(x) + '</span><span class="ltext"><span class="lname">' + esc(x.full_name) +
           '</span><span class="lmeta">' + esc([x.employee_no, x.position, x.sm && x.department ? deptName(x.department) : ''].filter(Boolean).join(' \u00b7 ')) + '</span></span></button><div class="lside"><span class="chip ' + st[0] + '">' + st[1] + '</span></div></li>';
       }).join('') + '</ul></div>' +
       '<div class="gf-bar"><div class="l"><button class="btn btn-ghost btn-sm" type="button" data-a="team-prev-sum">' + (left || dr ? 'Continue evaluating' : 'Review again') + '</button></div><div class="r"><button class="btn btn-primary btn-sm" type="button" data-a="team-back">Done</button></div></div></div>';
