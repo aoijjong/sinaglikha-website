@@ -121,7 +121,11 @@
     ev.sms = r[3].error || !Array.isArray(r[3].data) ? [] : r[3].data.map(function (x) {
       return { id: x.id, employee_no: '', full_name: x.full_name, position: 'Senior Manager', department: x.department, active: x.active, sm: true, avatar: '' };
     });
-    // their profile photos (the picture column may not exist yet: then everyone keeps their initials)
+    // the photos of the employees this person may evaluate (their own department's; every department for the Administrator), from a
+    // function that hands out only those (supabase/evaluation_photos.sql). If it is not there yet, everyone keeps their initials.
+    var ep = await sb.rpc('employee_photos_for_evaluation');
+    if (!ep.error && Array.isArray(ep.data)) ep.data.forEach(function (x) { var e = ev.people.filter(function (y) { return y.id === x.id; })[0]; if (e) e.avatar = x.avatar || ''; });
+    // the Senior Managers' profile photos (the picture column may not exist yet: then everyone keeps their initials)
     if (ev.sms.length) {
       var ph = await sb.from('profiles').select('id,avatar').in('id', ev.sms.map(function (x) { return x.id; })).limit(300);
       if (!ph.error && Array.isArray(ph.data)) ph.data.forEach(function (x) { var s = ev.sms.filter(function (y) { return y.id === x.id; })[0]; if (s) s.avatar = x.avatar || ''; });

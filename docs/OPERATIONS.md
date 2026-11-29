@@ -66,6 +66,10 @@ Optional features that need a SQL file before they work:
   HR Director), so it has the same access as the Administrator everywhere. Needs the evaluation SQL (phase5 ... phase10) first.
   Until it runs, nothing changes: the new form kinds cannot be saved and "HR Director" asks you to run it. The database tests
   (`scripts/test-sql-evaluations.sh`, run by CI) check these rules and that Self, Peer and Manager evaluations are unchanged.
+- `evaluation_photos.sql`: shows employees' profile photos on the Senior Manager's evaluation pages. The employees' photo column
+  is closed to the browser on purpose; this one function hands out only the photos a person may evaluate (a Senior Manager gets
+  their own department's active employees, the Administrator / HR Director gets all). Needs `employees_avatar.sql`. Until it runs,
+  those pages show initials.
 
 - `grievances.sql`: the Grievances system for Legal Compliance (tables, ticket numbers, the access rules, and the
   Grievances card on the Legal Compliance page). Until it runs, nothing shows: employees see no Grievances panel and
