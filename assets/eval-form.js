@@ -61,15 +61,19 @@
     }
     if (t === 'stars') {
       for (n = 1; n <= 5; n++) html += '<button type="button" class="gf-star" data-n="' + n + '" aria-label="' + n + (n === 1 ? ' star' : ' stars') + '" aria-pressed="' + (Number(q.rating) >= n) + '"' + dis + '>' + STAR + '</button>';
-      return '<div class="gf-stars" role="group" aria-label="' + esc(q.title) + '">' + html + '</div><div class="gf-ans"><input type="text" data-k="comment" maxlength="1000" placeholder="Comment (optional)" value="' + esc(q.comment) + '"' + dis + '></div>';
+      return '<div class="gf-stars" role="group" aria-label="' + esc(q.title) + '">' + html + '</div>' + ratingNote(q, dis);
     }
     var sc = scaleOf(q, f), lo = nameOf(q, f, 1), hi = nameOf(q, f, sc);
     for (n = 1; n <= sc; n++) {
       html += '<div class="gf-opt"><span>' + n + '</span><button type="button" data-n="' + n + '" aria-label="' + n + (nameOf(q, f, n) ? ': ' + esc(nameOf(q, f, n)) : '') + '" aria-pressed="' + (Number(q.rating) === n) + '"' + dis + '></button></div>';
     }
     return '<div class="gf-scale" role="group" aria-label="' + esc(q.title) + '">' + (lo ? '<span class="gf-end">' + esc(lo) + '</span>' : '') + html +
-      (hi ? '<span class="gf-end">' + esc(hi) + '</span>' : '') + '</div>' +
-      '<div class="gf-ans"><input type="text" data-k="comment" maxlength="1000" placeholder="Comment (optional)" value="' + esc(q.comment) + '"' + dis + '></div>';
+      (hi ? '<span class="gf-end">' + esc(hi) + '</span>' : '') + '</div>' + ratingNote(q, dis);
+  }
+  /* A rating or star question no longer adds a "Comment (optional)" box under it (a form can have its own written question). A rating that
+     already has a comment, from before this change, still shows it, so nothing written is hidden. */
+  function ratingNote(q, dis) {
+    return String(q.comment || '').trim() ? '<div class="gf-ans"><input type="text" data-k="comment" maxlength="1000" placeholder="Comment (optional)" value="' + esc(q.comment) + '"' + dis + '></div>' : '';
   }
 
   /* a whole question card for answering */
