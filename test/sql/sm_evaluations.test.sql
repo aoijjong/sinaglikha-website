@@ -126,3 +126,17 @@ do $$ declare n int; begin
   delete from public.evaluations where category = 'self'; get diagnostics n = row_count; if n<>1 then raise exception 'rewards could not delete self'; end if;
   raise notice 'ok: (before) Total Rewards can still remove a self-assessment';
 end $$;
+-- an earlier draft left an unused list behind: an empty one is removed on the next run, one that holds rows is kept
+create table public.evaluation_submissions (scorecard_id uuid);
+\i supabase/sm_evaluations.sql
+do $$ begin
+  if to_regclass('public.evaluation_submissions') is not null then raise exception 'the empty leftover table was not removed'; end if;
+  raise notice 'ok: an empty leftover list from an earlier draft is removed';
+end $$;
+create table public.evaluation_submissions (scorecard_id uuid);
+insert into public.evaluation_submissions values (gen_random_uuid());
+\i supabase/sm_evaluations.sql
+do $$ begin
+  if to_regclass('public.evaluation_submissions') is null then raise exception 'a table with rows was dropped'; end if;
+  raise notice 'ok: a leftover list that has rows is kept';
+end $$;
