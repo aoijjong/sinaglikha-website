@@ -774,17 +774,17 @@
     var rows = (evals.self || []).map(function (f) {
       var chip = f.status === 'final' ? ['s-published', 'Submitted'] : f.status === 'draft' ? ['s-draft', 'Draft'] : ['plain', 'Not started'];
       return '<li class="lrow"><button class="lmain" type="button" data-evself="' + esc(f.id) + '"><span class="lico">' + I('clipboard') + '</span><span class="ltext"><span class="lname">' + esc(f.title) +
-        '</span><span class="lmeta">' + esc(['Self-assessment', f.period].filter(Boolean).join(' · ')) + '</span></span></button><span class="chip ' + chip[0] + '" style="margin-right:6px">' + chip[1] + '</span></li>';
+        '</span><span class="lmeta">' + esc(['Self-Assessment', f.period].filter(Boolean).join(' · ')) + '</span></span></button><span class="chip ' + chip[0] + '" style="margin-right:6px">' + chip[1] + '</span></li>';
     }).concat((evals.peer || []).map(function (f) {
       var left = f.total ? f.total - f.done : 0;
       var chip = !f.total ? ['plain', 'No teammates yet'] : left === 0 ? ['s-published', 'All done'] : f.done ? ['s-draft', f.done + ' of ' + f.total] : ['plain', 'Not started'];
       return '<li class="lrow"><button class="lmain" type="button" data-evpeer="' + esc(f.id) + '"><span class="lico">' + I('users') + '</span><span class="ltext"><span class="lname">' + esc(f.title) +
-        '</span><span class="lmeta">' + esc(['Peer evaluation', f.period].filter(Boolean).join(' · ')) + '</span></span></button><span class="chip ' + chip[0] + '" style="margin-right:6px">' + chip[1] + '</span></li>';
+        '</span><span class="lmeta">' + esc(['Peer-to-Peer Evaluation', f.period].filter(Boolean).join(' · ')) + '</span></span></button><span class="chip ' + chip[0] + '" style="margin-right:6px">' + chip[1] + '</span></li>';
     })).concat((evals.upward || []).map(function (f) {
       var left = f.total ? f.total - f.done : 0;
       var chip = !f.total ? ['plain', 'No Senior Manager yet'] : left === 0 ? ['s-published', 'All done'] : f.done ? ['s-draft', f.done + ' of ' + f.total] : ['plain', 'Not started'];
       return '<li class="lrow"><button class="lmain" type="button" data-evup="' + esc(f.id) + '"><span class="lico">' + I('scale') + '</span><span class="ltext"><span class="lname">' + esc(f.title) +
-        '</span><span class="lmeta">' + esc(['Evaluate your Senior Manager', f.period].filter(Boolean).join(' · ')) + '</span></span></button><span class="chip ' + chip[0] + '" style="margin-right:6px">' + chip[1] + '</span></li>';
+        '</span><span class="lmeta">' + esc(["Direct Report's Evaluation", f.period].filter(Boolean).join(' · ')) + '</span></span></button><span class="chip ' + chip[0] + '" style="margin-right:6px">' + chip[1] + '</span></li>';
     }));
     if (((evals.peer || []).length || (evals.upward || []).length) && !evals.department) {
       rows.push('<li class="none">Your department has not been set yet, so peer evaluations are not available. Please ask Staffing and Recruitment.</li>');
@@ -887,7 +887,7 @@
         return Object.assign({}, q, { rating: a.rating || null, comment: a.comment || '', picked: Array.isArray(a.picked) ? a.picked.slice() : [] });
       })
     };
-    $('#eval-title').textContent = kind === 'self' ? 'Self-assessment' : kind === 'upward' ? 'Evaluate your Senior Manager' : 'Evaluate your teammates';
+    $('#eval-title').textContent = kind === 'self' ? 'Self-Assessment' : kind === 'upward' ? "Direct Report's Evaluation" : 'Peer-to-Peer Evaluation';
     drawEval();
     show('eval');
     if (kind !== 'self') loadMates();

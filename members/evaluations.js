@@ -26,13 +26,31 @@
   var sb = app.sb, state = app.state, esc = app.esc, toast = app.toast, ask = app.ask, logAction = app.logAction;
   var I = window.SngIcon, IB = window.SngIconButton, F = window.SngEvalForm;
   var $ = function (s, r) { return (r || document).querySelector(s); };
+  /* The six kinds of evaluation, named and described as in the Performance Evaluation plan. `title` and `desc` are what a new form of that
+     kind starts with; `group` is the set it belongs to. `name` is the short label on the Records tabs. */
+  var GROUPS = [
+    ['likhain', 'Performance Evaluation for Likhains'],
+    ['sm', 'Performance Evaluation for Senior Managers']
+  ];
   var CATS = {
-    self: { name: 'Self', long: 'Self-assessment', who: 'Every employee, about themselves. Shown on their dashboard.' },
-    peer: { name: 'Peer', long: 'Peer evaluation', who: 'Any employee, about the teammates in their own department. Optional.' },
-    manager: { name: 'Manager', long: 'Manager evaluation', who: 'The Senior Managers of a department, about each of its employees.' },
-    sm_self: { name: 'SM Self', long: 'Self-assessment (Senior Manager)', who: 'A Senior Manager, about themselves. Only they (and the Administrator) can read it.' },
-    upward: { name: 'Direct Reports', long: "Direct Report's evaluation", who: 'Employees, about the Senior Manager of their own department. Total Rewards and the HR Director read it, names included.' },
-    director: { name: 'HR Director', long: "HR Director's evaluation", who: 'The HR Director, about each Senior Manager. Only the Administrator / HR Director can read it.' }
+    self: { group: 'likhain', name: 'Self', long: 'Self-Assessment', title: 'Self-Assessment',
+      desc: "A Likhain's reflection on their accomplishments, challenges, learnings, and priorities for the cycle.",
+      who: "A Likhain's reflection on their accomplishments, challenges, learnings, and priorities for the cycle." },
+    peer: { group: 'likhain', name: 'Peer', long: 'Peer-to-Peer Evaluation', title: 'Peer-to-Peer Evaluation',
+      desc: "A Likhain's evaluation of a fellow Likhain's collaboration, communication, and work output.",
+      who: "A Likhain's evaluation of a fellow Likhain's collaboration, communication, and work output." },
+    manager: { group: 'likhain', name: 'Manager', long: 'Manager Evaluation', title: 'Manager Evaluation',
+      desc: "A Senior Manager's evaluation of a Direct Report's performance, growth, and alignment with department's goals.",
+      who: "A Senior Manager's evaluation of a Direct Report's performance, growth, and alignment with department's goals." },
+    sm_self: { group: 'sm', name: 'SM Self', long: 'Self Assessment (Senior Manager)', title: 'Self Assessment',
+      desc: "An SM's self-evaluation of their performance, accomplishments, challenges, and priorities for the cycle.",
+      who: "An SM's self-evaluation of their performance, accomplishments, challenges, and priorities for the cycle." },
+    upward: { group: 'sm', name: 'Direct Reports', long: "Direct Report's Evaluation", title: "Direct Report's Evaluation",
+      desc: "Direct Reports' evaluation of their SM's leadership, support, communication, and team management.",
+      who: "Direct Reports' evaluation of their SM's leadership, support, communication, and team management." },
+    director: { group: 'sm', name: 'HR Director', long: "HR Director's Evaluation", title: "HR Director's Evaluation",
+      desc: "The HR Director's evaluation of SINAGLIKHA's SMs based on role execution, leadership standards, and organizational alignment.",
+      who: "The HR Director's evaluation of SINAGLIKHA's SMs based on role execution, leadership standards, and organizational alignment." }
   };
   var SM_CATS = ['sm_self', 'upward', 'director'];   // evaluations OF Senior Managers: the person evaluated is an account, not an employee
   var COLS = 'id,employee_id,subject_profile_id,scorecard_id,scorecard_title,period,scale_max,criteria,overall_comment,status,category,evaluator_id,evaluator_employee_id,evaluator_name,finalized_at,created_at,updated_at';
@@ -108,7 +126,7 @@
       '<div class="ph-main"><h2>Performance Management System</h2><p class="sub">Evaluation forms and manager evaluations</p></div></div>' +
       '<p class="sp-note" id="ev-note"></p>' +
       '<div class="ev-bar"><div class="pills" id="ev-tabs" role="group" aria-label="Show">' +
-      '<button class="pill" type="button" data-tab="evals" aria-pressed="true">Manager evaluations</button>' +
+      '<button class="pill" type="button" data-tab="evals" aria-pressed="true">Evaluations</button>' +
       (build ? '<button class="pill" type="button" data-tab="forms" aria-pressed="false">Evaluation forms</button>' : '') + '</div>' +
       '<div class="ph-actions" id="ev-actions"></div></div>' +
       '<div id="ev-team"></div><h3 class="ev-sub" id="ev-sub"></h3>' +
@@ -415,8 +433,11 @@
   }
 
   function drawBuilder() {
-    var cats = ['self', 'peer', 'manager', 'sm_self', 'upward', 'director'].map(function (k) {
-      return '<button class="gf-cat" type="button" data-cat-pick="' + k + '" aria-pressed="' + (bd.category === k) + '"' + (bd.id ? ' disabled' : '') + '><b>' + CATS[k].long + '</b><small>' + esc(CATS[k].who) + '</small></button>';
+    var cats = GROUPS.map(function (g) {
+      return '<div class="gf-qd" style="margin:10px 0 6px;font-weight:700;color:var(--brown)">' + esc(g[1]) + '</div>' +
+        Object.keys(CATS).filter(function (k) { return CATS[k].group === g[0]; }).map(function (k) {
+          return '<button class="gf-cat" type="button" data-cat-pick="' + k + '" aria-pressed="' + (bd.category === k) + '"' + (bd.id ? ' disabled' : '') + '><b>' + CATS[k].long + '</b><small>' + esc(CATS[k].who) + '</small></button>';
+        }).join('');
     }).join('');
     var qs = bd.questions.map(function (q, i) {
       var on = i === bd.sel;
@@ -445,7 +466,18 @@
   function builderClick(e) {
     var b = e.target.closest('[data-a],[data-q],[data-cat-pick]');
     var card = e.target.closest('.gf-card[data-i]');
-    if (b && b.hasAttribute('data-cat-pick')) { if (!bd.id) { readBuilder(); bd.category = b.dataset.catPick; drawBuilder(); } return; }
+    if (b && b.hasAttribute('data-cat-pick')) {
+      if (!bd.id) {
+        readBuilder();
+        // a new form starts with the title and description of its kind; whatever was typed over them is kept
+        var was = CATS[bd.category], now = CATS[b.dataset.catPick];
+        if (!bd.title.trim() || (was && bd.title === was.title)) bd.title = now.title;
+        if (!bd.description.trim() || (was && bd.description === was.desc)) bd.description = now.desc;
+        bd.category = b.dataset.catPick;
+        drawBuilder();
+      }
+      return;
+    }
     if (b && b.dataset.a === 'builder-back') { leaveBuilder(); return; }
     if (b && b.dataset.a === 'builder-save') { saveForm(); return; }
     if (b && b.dataset.a === 'add-q') {
