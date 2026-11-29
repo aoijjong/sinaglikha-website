@@ -8,6 +8,12 @@
                                                     the colleagues of the SAME DEPARTMENT, and which ones this employee already evaluated
   POST /api/employee-evaluate { "action": "peer", "form_id", "colleague_id", "answers": [...], "overall" }
                                                     submit a peer evaluation of one colleague of the same department
+  POST /api/employee-evaluate { "action": "upward_list", "form_id" }
+                                                    the Senior Manager(s) of the employee's OWN department, and which ones they already evaluated
+  POST /api/employee-evaluate { "action": "upward", "form_id", "sm_id", "answers": [...], "overall" }
+                                                    the "Direct Report's Evaluation": evaluate a Senior Manager of the employee's own department.
+                                                    ANONYMOUS: the answers are saved with no employee attached; a separate list (evaluation_submissions)
+                                                    only records that this employee has sent it, so they can send it once. (supabase/sm_evaluations.sql)
 
   answers = [{ "id": "<question id>", "rating": 4, "comment": "...", "picked": ["Option A"] }]
   Question types: short, paragraph, choice, checkbox, dropdown, rating (linear scale), stars, date, time.
@@ -100,6 +106,15 @@ async function findColleague(colleagueId, me, dept) {
   return { emp: hit };
 }
 
+/* The active Senior Manager with this account id, if (and only if) they are in the same department as the employee. */
+async function findSeniorManager(smId, dept) {
+  if (!dept) return { error: "Your department hasn't been set yet, so you can't evaluate a Senior Manager yet. Please ask Staffing and Recruitment.", status: 403 };
+  if (!UUID_RE.test(String(smId || ''))) return { error: 'Choose your Senior Manager from the list.', status: 400 };
+  const hit = (await E.seniorManagersOf(dept)).filter((x) => x.id === smId)[0];
+  if (!hit) return { error: 'You can only evaluate the Senior Manager of your own department.', status: 403 };
+  return { sm: hit };
+}
+
 module.exports = async function handler(req, res) {
   // grievances live in _grievance.js; they share this function so the site stays within Vercel's 12-function limit
   if (req.query && req.query.gr !== undefined) return require('./_grievance')(req, res);
@@ -177,6 +192,49 @@ module.exports = async function handler(req, res) {
       return E.send(res, 400, { error: /required question/i.test(msg) ? 'Answer every required question before you send.' : "Couldn't send that. Try again." });
     }
     await E.logAudit('eval.peer', no, { form: form.id, about: found.emp.employee_no });
+    return E.send(res, 200, { ok: true });
+  }
+
+  /* ---- the Senior Manager(s) of the employee's own department, and which ones they have already evaluated ---- */
+  if (body.action === 'upward_list') {
+    const form = await openForm(body.form_id, 'upward', dept);
+    if (!form) return E.send(res, 404, gone);
+    if (!dept) return E.send(res, 200, { managers: [], no_department: true });
+    const [sms, sent] = await Promise.all([
+      E.seniorManagersOf(dept),
+      E.rest('GET', `evaluation_submissions?employee_id=eq.${eid}&scorecard_id=eq.${form.id}&period=eq.${encodeURIComponent(form.period || 'General')}&select=subject_profile_id&limit=100`)
+    ]);
+    const done = new Set(list(sent).map((x) => x.subject_profile_id));
+    return E.send(res, 200, { managers: sms.map((m) => ({ id: m.id, name: m.name, done: done.has(m.id) })) });
+  }
+
+  /* ---- the Direct Report's Evaluation: anonymous, final once sent, once per Senior Manager ---- */
+  if (body.action === 'upward') {
+    const form = await openForm(body.form_id, 'upward', dept);
+    if (!form) return E.send(res, 404, gone);
+    const found = await findSeniorManager(body.sm_id, dept);
+    if (!found.sm) return E.send(res, found.status, { error: found.error });
+    const criteria = snapshot(form, body.answers);
+    if (!criteria) return E.send(res, 400, { error: 'Some answers are not valid.' });
+    const period = form.period || 'General';
+    // 1. note that this employee has sent theirs (the primary key makes a second one impossible, even from two phones at once)
+    const mark = await E.rest('POST', 'evaluation_submissions', { scorecard_id: form.id, period, employee_id: eid, subject_profile_id: found.sm.id }, 'return=minimal');
+    if (!mark.ok) {
+      if (mark.status === 409) return E.send(res, 409, { error: "You've already evaluated them with this form." });
+      return E.send(res, 503, { error: "Evaluating a Senior Manager isn't switched on yet. Ask your administrator." });
+    }
+    // 2. save the answers with nobody attached: no employee, no evaluator name
+    const r = await E.rest('POST', 'evaluations', {
+      subject_profile_id: found.sm.id, scorecard_id: form.id, scorecard_title: form.title, period,
+      scale_max: form.scale_max, criteria, overall_comment: overallOf(body.overall), status: 'final'
+    }, 'return=representation');
+    if (!r.ok || !list(r)[0]) {
+      // give the place back, so they can try again
+      await E.rest('DELETE', `evaluation_submissions?scorecard_id=eq.${form.id}&period=eq.${encodeURIComponent(period)}&employee_id=eq.${eid}&subject_profile_id=eq.${found.sm.id}`, undefined, 'return=minimal');
+      const msg = r.data && r.data.message ? String(r.data.message) : '';
+      return E.send(res, 400, { error: /required question/i.test(msg) ? 'Answer every required question before you send.' : "Couldn't send that. Try again." });
+    }
+    // no audit entry: it would tie this employee to the moment these answers were saved
     return E.send(res, 200, { ok: true });
   }
 
