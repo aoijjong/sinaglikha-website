@@ -1203,8 +1203,8 @@
       roleControl(p, label, me) + (deptControl(p, label) || '<div class="pfield pdept" aria-hidden="true"></div>') + '<div class="pactions">' + actions + '</div></li>';
   }
 
-  /* The accounts sit in one collapsible box, split into a collapsible group for each department (and one for Administrators, which only
-     an administrator sees). Which groups are open is remembered while the page is open, so changing someone's role or department
+  /* The accounts sit in one collapsible box, split into a collapsible group for each department (and boxes of their own for the
+     Administrators and the HR Director, which only an administrator sees). Which groups are open is remembered while the page is open, so changing someone's role or department
      (which redraws the list and moves them to their new group) does not fold everything back up. */
   var groupOpen = {};   // group key -> open?
   function isOpen(key) { return groupOpen[key] !== false; }   // open until someone closes it
@@ -1224,10 +1224,12 @@
     } else {
       // deactivated accounts stay hidden behind one link, as before; when shown they sit in their own group
       var shown = people.filter(function (p) { return p.active || showInactive; });
-      var admins = shown.filter(function (p) { return p.role === 'admin'; });
+      var admins = shown.filter(function (p) { return p.role === 'admin' && !p.hr_director; });
+      var hrs = shown.filter(function (p) { return p.role === 'admin' && p.hr_director; });
       var sms = shown.filter(function (p) { return p.role !== 'admin'; });
       var act = function (list) { return list.filter(function (p) { return p.active; }).length; };
       if (admins.length) html += groupHtml('admins', 'Administrators', admins, act(admins));
+      if (hrs.length) html += groupHtml('hr', 'HR Director', hrs, act(hrs));   // the HR Director has a box of their own
       // the Senior Managers, one group per department (the department column only exists after the access update)
       var inner = '';
       if (state.deptKnown) {
@@ -1238,7 +1240,7 @@
       } else {
         inner = sms.length ? '<li class="acct-flat"><ul class="rows acct-rows">' + sms.map(personRow).join('') + '</ul></li>' : '';
       }
-      if (sms.length || !admins.length) {
+      if (sms.length || (!admins.length && !hrs.length)) {
         html += '<li class="acct-grp acct-top"><details data-grp="sms"' + (isOpen('sms') ? ' open' : '') + '><summary><span class="acct-t">Senior Managers</span><span class="acct-n">' + act(sms) +
           ' active' + (inactive.length && showInactive ? ' \u00b7 ' + inactive.filter(function (p) { return p.role !== 'admin'; }).length + ' deactivated' : '') + '</span></summary>' +
           '<ul class="acct-groups">' + (inner || '<li class="empty">No Senior Managers yet.</li>') + '</ul></details></li>';
