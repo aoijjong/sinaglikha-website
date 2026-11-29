@@ -800,7 +800,7 @@
     var who = isPick() && ef.name && ef.step === 'form' ? '<div class="gf-meta">Evaluating <b>' + esc(ef.name) + '</b></div>' : '';
     return efCard('<h1 class="gf-h1">' + esc(f.title) + '</h1>' + (f.description ? '<div class="gf-desc">' + esc(f.description) + '</div>' : '') +
       (meta.length ? '<div class="gf-meta">' + meta.map(esc).join(' · ') + '</div>' : '') + who +
-      (ef.kind === 'upward' && ef.step !== 'done' ? '<div class="gf-meta"><b>Anonymous.</b> No name is saved with your answers. Your Senior Manager does not see them; Total Rewards and the HR Director read the results, without names.</div>' : '') +
+      (ef.kind === 'upward' && ef.step !== 'done' ? '<div class="gf-meta"><b>Your name is recorded.</b> Your Senior Manager does not see your answers. Total Rewards and the HR Director read them.</div>' : '') +
       (ef.step === 'form' && !ef.readonly ? '<div class="gf-req">* Required</div>' : '') +
       (ef.readonly ? '<div class="gf-meta"><span class="gf-chip">Submitted</span></div>' : ''), 'head');
   }
@@ -845,7 +845,7 @@
     var m = ef.mates || [], got = m.filter(function (x) { return x.done; }).length;
     if (!m.length) return efCard(up ? '<div class="gf-qt">No Senior Manager yet</div><div class="gf-qd">' + esc(dn || 'Your department') + ' has no Senior Manager to evaluate right now.</div>' : '<div class="gf-qt">No teammates yet</div><div class="gf-qd">There is nobody else in ' + esc(dn || 'your department') + ' to evaluate right now.</div>');
     var pct = Math.round((got / m.length) * 100);
-    return efCard('<div class="gf-qt">Who would you like to evaluate?</div><div class="gf-qd">' + (up ? 'The Senior Manager of ' + esc(dn || 'your department') + '. Your answers are anonymous.' : 'Your teammates in ' + esc(dn || 'your department') + '. Your answers stay private.') + '</div>' +
+    return efCard('<div class="gf-qt">Who would you like to evaluate?</div><div class="gf-qd">' + (up ? 'The Senior Manager of ' + esc(dn || 'your department') + '. Your Senior Manager does not see your answers.' : 'Your teammates in ' + esc(dn || 'your department') + '. Your answers stay private.') + '</div>' +
       '<div class="ef-prog"><div class="ef-bar" role="progressbar" aria-valuemin="0" aria-valuemax="' + m.length + '" aria-valuenow="' + got + '"><i style="width:' + pct + '%"></i></div><span>' + got + ' of ' + m.length + ' done</span></div>' +
       '<ul class="ef-mates">' + m.map(function (x) {
         var w = x.name.trim().split(/\s+/).map(function (s) { return Array.from(s)[0]; }).filter(Boolean);

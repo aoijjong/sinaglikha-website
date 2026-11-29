@@ -60,8 +60,8 @@ Optional features that need a SQL file before they work:
   `forum_images.sql` first (for the bucket). Until it runs, the "Add photo" button is not shown on replies and comments.
 - `sm_evaluations.sql`: evaluations of Senior Managers, and the HR Director. Three new form kinds in the Performance
   Management System: a Senior Manager's self-assessment (read by that Senior Manager and the Administrator), the employees'
-  anonymous "Direct Report's Evaluation" of the Senior Manager of THEIR OWN department (answers saved with no employee attached;
-  read by Total Rewards and the Administrator / HR Director, not by the Senior Manager), and the HR Director's evaluation of
+  "Direct Report's Evaluation" of the Senior Manager of THEIR OWN department (the employee's name is recorded; read by Total
+  Rewards and the Administrator / HR Director, not by the Senior Manager), and the HR Director's evaluation of
   each Senior Manager (administrators only). The HR Director is an administrator account with a label (Accounts tab > Role >
   HR Director), so it has the same access as the Administrator everywhere. Needs the evaluation SQL (phase5 ... phase10) first.
   Until it runs, nothing changes: the new form kinds cannot be saved and "HR Director" asks you to run it. The database tests

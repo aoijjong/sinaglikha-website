@@ -4,10 +4,9 @@
 --
 -- Three new kinds of form, next to Self, Peer and Manager (which are for Likhains):
 --   sm_self   a Senior Manager's evaluation of themselves. Only that Senior Manager (and the Administrator) can read it.
---   upward    employees evaluate the Senior Manager(s) of THEIR OWN department ("Direct Report's Evaluation"). It is
---             anonymous: the answers are saved with no employee attached (a separate list only records that an employee has
---             sent theirs, so nobody can send twice). Total Rewards and the Administrator / HR Director read the results.
---             The Senior Manager who was evaluated does not.
+--   upward    employees evaluate the Senior Manager(s) of THEIR OWN department ("Direct Report's Evaluation"). The employee's
+--             name is recorded with the evaluation. Total Rewards and the Administrator / HR Director read the results,
+--             names included. The Senior Manager who was evaluated does not.
 --   director  the HR Director's evaluation of each Senior Manager. Only the Administrator / HR Director can read it.
 --
 -- The HR Director is an administrator account with a label: role 'admin' plus hr_director = true. Every rule in the
@@ -66,25 +65,10 @@ create index if not exists evaluations_subject_idx on public.evaluations (subjec
 -- save an evaluation of a Senior Manager. (The person evaluated is fixed once saved: see evaluations_sm_after below.)
 grant insert (subject_profile_id) on public.evaluations to authenticated;
 
--- one evaluation per evaluator for each form, period and person evaluated. Upward evaluations are anonymous (nobody is
--- attached), so they are left out here: the list below stops anyone sending twice instead.
+-- one evaluation per evaluator for each form, period and person evaluated (so an employee can evaluate a Senior Manager once)
 drop index if exists public.evaluations_one_per_evaluator;
 create unique index evaluations_one_per_evaluator on public.evaluations
-  (coalesce(employee_id::text, subject_profile_id::text), scorecard_title, period, coalesce(evaluator_id::text, evaluator_employee_id::text, ''))
-  where category <> 'upward';
-
--- Who has sent an upward evaluation (and for whom), kept apart from the answers so the answers stay anonymous.
--- Only the server (service key) uses this; there is no browser access.
-create table if not exists public.evaluation_submissions (
-  scorecard_id       uuid not null references public.scorecards (id) on delete cascade,
-  period             text not null,
-  employee_id        uuid not null references public.employees (id) on delete cascade,
-  subject_profile_id uuid not null references public.profiles (id) on delete cascade,
-  sent_on            date not null default current_date,
-  primary key (scorecard_id, period, employee_id, subject_profile_id)
-);
-alter table public.evaluation_submissions enable row level security;
-revoke all on public.evaluation_submissions from anon, authenticated;
+  (coalesce(employee_id::text, subject_profile_id::text), scorecard_title, period, coalesce(evaluator_id::text, evaluator_employee_id::text, ''));
 
 -- ---------------------------------------------------------------------------
 -- 4. Rules for who may write which new evaluation (a last line of defence behind the screens)
@@ -122,20 +106,15 @@ drop trigger if exists evaluations_sm_guard on public.evaluations;
 create trigger evaluations_sm_guard before insert on public.evaluations
   for each row execute function public.evaluations_sm_guard();
 
--- after the usual stamping: the person evaluated cannot be changed, and an upward evaluation keeps only the day it was
--- sent (an exact time could be matched with the time an employee pressed send)
+-- after the usual stamping: the person evaluated cannot be changed
 create or replace function public.evaluations_sm_after() returns trigger
 language plpgsql set search_path = public as $$
 begin
   if tg_op = 'UPDATE' then new.subject_profile_id := old.subject_profile_id; end if;
-  if new.category = 'upward' then
-    new.created_at := date_trunc('day', new.created_at);
-    new.updated_at := date_trunc('day', new.updated_at);
-  end if;
   return new;
 end $$;
 drop trigger if exists evaluations_zz_sm_after on public.evaluations;
-create trigger evaluations_zz_sm_after before insert or update on public.evaluations
+create trigger evaluations_zz_sm_after before update on public.evaluations
   for each row execute function public.evaluations_sm_after();
 
 -- ---------------------------------------------------------------------------
@@ -153,7 +132,7 @@ drop policy if exists "evaluations: evaluators change" on public.evaluations;
 drop policy if exists "evaluations: evaluators delete" on public.evaluations;
 
 -- read: Total Rewards and the Administrator read the answers about employees and what employees wrote about their Senior
--- Managers; every Senior Manager reads Manager evaluations; a Senior Manager reads their own Self-assessment only; the HR
+-- Managers (with the employee's name); every Senior Manager reads Manager evaluations; a Senior Manager reads their own Self-assessment only; the HR
 -- Director's evaluations and Senior Managers' Self-assessments are otherwise for administrators.
 create policy "evaluations: evaluators read" on public.evaluations for select to authenticated
   using (

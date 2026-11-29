@@ -396,17 +396,17 @@ async function evaluationForms(eid) {
     closes_on: f.closes_on || null
   });
   // "Direct Report's Evaluation": the Senior Manager(s) of the employee's OWN department, and how many of them this employee has done
-  // (supabase/sm_evaluations.sql). Only the names are shown; what was written is anonymous and never comes back here.
+  // (supabase/sm_evaluations.sql). Only the names are shown; what was written never comes back to the employee.
   const upForms = forms.filter((f) => f.category === 'upward');
   let upward = [];
   if (upForms.length && dept) {
     const [sms, sent] = await Promise.all([
       seniorManagersOf(dept),
-      rest('GET', `evaluation_submissions?employee_id=eq.${eid}&scorecard_id=in.(${upForms.map((f) => f.id).join(',')})&select=scorecard_id,period,subject_profile_id&limit=500`)
+      rest('GET', `evaluations?evaluator_employee_id=eq.${eid}&category=eq.upward&scorecard_id=in.(${upForms.map((f) => f.id).join(',')})&select=scorecard_id,subject_profile_id&limit=500`)
     ]);
     const done = {};
-    list(sent).forEach((x) => { done[`${x.scorecard_id}|${x.period}`] = (done[`${x.scorecard_id}|${x.period}`] || 0) + 1; });
-    upward = upForms.map((f) => Object.assign(shape(f), { total: sms.length, done: Math.min(done[`${f.id}|${f.period || 'General'}`] || 0, sms.length) }));
+    list(sent).forEach((x) => { done[x.scorecard_id] = (done[x.scorecard_id] || 0) + 1; });
+    upward = upForms.map((f) => Object.assign(shape(f), { total: sms.length, done: Math.min(done[f.id] || 0, sms.length) }));
   } else if (upForms.length) {
     upward = upForms.map((f) => Object.assign(shape(f), { total: 0, done: 0 }));
   }

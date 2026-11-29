@@ -11,9 +11,9 @@
   POST /api/employee-evaluate { "action": "upward_list", "form_id" }
                                                     the Senior Manager(s) of the employee's OWN department, and which ones they already evaluated
   POST /api/employee-evaluate { "action": "upward", "form_id", "sm_id", "answers": [...], "overall" }
-                                                    the "Direct Report's Evaluation": evaluate a Senior Manager of the employee's own department.
-                                                    ANONYMOUS: the answers are saved with no employee attached; a separate list (evaluation_submissions)
-                                                    only records that this employee has sent it, so they can send it once. (supabase/sm_evaluations.sql)
+                                                    the "Direct Report's Evaluation": evaluate a Senior Manager of the employee's own department. Final
+                                                    once sent, once per Senior Manager. The employee's name is recorded with it; Total Rewards and the
+                                                    HR Director / Administrator read it, the Senior Manager does not. (supabase/sm_evaluations.sql)
 
   answers = [{ "id": "<question id>", "rating": 4, "comment": "...", "picked": ["Option A"] }]
   Question types: short, paragraph, choice, checkbox, dropdown, rating (linear scale), stars, date, time.
@@ -202,39 +202,34 @@ module.exports = async function handler(req, res) {
     if (!dept) return E.send(res, 200, { managers: [], no_department: true });
     const [sms, sent] = await Promise.all([
       E.seniorManagersOf(dept),
-      E.rest('GET', `evaluation_submissions?employee_id=eq.${eid}&scorecard_id=eq.${form.id}&period=eq.${encodeURIComponent(form.period || 'General')}&select=subject_profile_id&limit=100`)
+      E.rest('GET', `evaluations?evaluator_employee_id=eq.${eid}&scorecard_id=eq.${form.id}&category=eq.upward&select=subject_profile_id&limit=100`)
     ]);
     const done = new Set(list(sent).map((x) => x.subject_profile_id));
     return E.send(res, 200, { managers: sms.map((m) => ({ id: m.id, name: m.name, done: done.has(m.id) })) });
   }
 
-  /* ---- the Direct Report's Evaluation: anonymous, final once sent, once per Senior Manager ---- */
+  /* ---- the Direct Report's Evaluation: final once sent, once per Senior Manager; the employee's name is recorded ---- */
   if (body.action === 'upward') {
     const form = await openForm(body.form_id, 'upward', dept);
     if (!form) return E.send(res, 404, gone);
+    if ((await recent('eval.upward', no, 60)) >= PEER_PER_HOUR) return E.send(res, 429, { error: 'You have sent a lot of evaluations. Wait a little and try again.' });
     const found = await findSeniorManager(body.sm_id, dept);
     if (!found.sm) return E.send(res, found.status, { error: found.error });
     const criteria = snapshot(form, body.answers);
     if (!criteria) return E.send(res, 400, { error: 'Some answers are not valid.' });
-    const period = form.period || 'General';
-    // 1. note that this employee has sent theirs (the primary key makes a second one impossible, even from two phones at once)
-    const mark = await E.rest('POST', 'evaluation_submissions', { scorecard_id: form.id, period, employee_id: eid, subject_profile_id: found.sm.id }, 'return=minimal');
-    if (!mark.ok) {
-      if (mark.status === 409) return E.send(res, 409, { error: "You've already evaluated them with this form." });
-      return E.send(res, 503, { error: "Evaluating a Senior Manager isn't switched on yet. Ask your administrator." });
-    }
-    // 2. save the answers with nobody attached: no employee, no evaluator name
+    const dup = list(await E.rest('GET', `evaluations?subject_profile_id=eq.${found.sm.id}&evaluator_employee_id=eq.${eid}&scorecard_id=eq.${form.id}&category=eq.upward&select=id&limit=1`))[0];
+    if (dup) return E.send(res, 409, { error: "You've already evaluated them with this form." });
     const r = await E.rest('POST', 'evaluations', {
-      subject_profile_id: found.sm.id, scorecard_id: form.id, scorecard_title: form.title, period,
-      scale_max: form.scale_max, criteria, overall_comment: overallOf(body.overall), status: 'final'
+      subject_profile_id: found.sm.id, evaluator_employee_id: eid, scorecard_id: form.id, scorecard_title: form.title,
+      period: form.period || 'General', scale_max: form.scale_max, criteria, overall_comment: overallOf(body.overall), status: 'final'
     }, 'return=representation');
     if (!r.ok || !list(r)[0]) {
-      // give the place back, so they can try again
-      await E.rest('DELETE', `evaluation_submissions?scorecard_id=eq.${form.id}&period=eq.${encodeURIComponent(period)}&employee_id=eq.${eid}&subject_profile_id=eq.${found.sm.id}`, undefined, 'return=minimal');
+      if (r.status === 409) return E.send(res, 409, { error: "You've already evaluated them with this form." });
       const msg = r.data && r.data.message ? String(r.data.message) : '';
+      if (/column|subject_profile_id|schema cache|violates check constraint.*category/i.test(msg)) return E.send(res, 503, { error: "Evaluating a Senior Manager isn't switched on yet. Ask your administrator." });
       return E.send(res, 400, { error: /required question/i.test(msg) ? 'Answer every required question before you send.' : "Couldn't send that. Try again." });
     }
-    // no audit entry: it would tie this employee to the moment these answers were saved
+    await E.logAudit('eval.upward', no, { form: form.id, about: found.sm.name });
     return E.send(res, 200, { ok: true });
   }
 

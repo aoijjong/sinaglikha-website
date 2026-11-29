@@ -31,7 +31,7 @@
     peer: { name: 'Peer', long: 'Peer evaluation', who: 'Any employee, about the teammates in their own department. Optional.' },
     manager: { name: 'Manager', long: 'Manager evaluation', who: 'The Senior Managers of a department, about each of its employees.' },
     sm_self: { name: 'SM Self', long: 'Self-assessment (Senior Manager)', who: 'A Senior Manager, about themselves. Only they (and the Administrator) can read it.' },
-    upward: { name: 'Direct Reports', long: "Direct Report's evaluation", who: 'Employees, about the Senior Manager of their own department. Anonymous: Total Rewards and the HR Director read it.' },
+    upward: { name: 'Direct Reports', long: "Direct Report's evaluation", who: 'Employees, about the Senior Manager of their own department. Total Rewards and the HR Director read it, names included.' },
     director: { name: 'HR Director', long: "HR Director's evaluation", who: 'The HR Director, about each Senior Manager. Only the Administrator / HR Director can read it.' }
   };
   var SM_CATS = ['sm_self', 'upward', 'director'];   // evaluations OF Senior Managers: the person evaluated is an account, not an employee
@@ -153,7 +153,7 @@
         ? 'Manager evaluations of employees, written by the Senior Managers.'
         : ev.cat === 'self' ? 'Self-assessments by the employees.'
         : ev.cat === 'sm_self' ? 'Self-assessments by the Senior Managers. Each Senior Manager reads only their own.'
-        : ev.cat === 'upward' ? 'What employees wrote about the Senior Manager of their own department. Anonymous: no name is saved with the answers. The Senior Manager does not see these.'
+        : ev.cat === 'upward' ? 'What employees wrote about the Senior Manager of their own department, with the employee\u2019s name. The Senior Manager does not see these.'
         : ev.cat === 'director' ? 'The HR Director\u2019s evaluations of the Senior Managers.' : 'Peer evaluations. The colleague never sees who wrote them.';
       drawHeading();
       drawActions();
@@ -288,7 +288,7 @@
     var list = visibleRows();
     rows.innerHTML = list.map(function (r) {
       var p = person(subjectId(r)), cat = CATS[r.category] || CATS.manager;
-      var by = r.category === 'self' || r.category === 'sm_self' ? '' : r.category === 'upward' ? 'anonymous' : r.evaluator_name ? 'by ' + r.evaluator_name : '';
+      var by = r.category === 'self' || r.category === 'sm_self' ? '' : r.evaluator_name ? 'by ' + r.evaluator_name : '';
       var meta = [r.scorecard_title, p && p.department ? deptName(p.department) : '', r.period, by].filter(Boolean).join(' · ');
       return '<li class="lrow" data-id="' + esc(r.id) + '"><button class="lmain" type="button" data-a="open-eval"><span class="lico">' + I('clipboard') + '</span><span class="ltext"><span class="lname">' +
         esc(p ? p.full_name : SM_CATS.indexOf(r.category) !== -1 ? 'Unknown Senior Manager' : 'Unknown employee') + (p && p.employee_no ? ' (' + esc(p.employee_no) + ')' : '') + '</span><span class="lmeta">' + esc(meta) + '</span></span></button>' +
@@ -751,7 +751,7 @@
   function drawEval() {
     var r = ev.cur, p = person(subjectId(r)), cat = CATS[r.category] || CATS.manager;
     var ro = !editable(r);
-    var by = r.category === 'self' ? 'Self-assessment by the employee' : r.category === 'sm_self' ? 'Self-assessment by the Senior Manager' : r.category === 'upward' ? 'Written anonymously by employees' : cat.long + (r.evaluator_name ? ' by ' + r.evaluator_name : '');
+    var by = r.category === 'self' ? 'Self-assessment by the employee' : r.category === 'sm_self' ? 'Self-assessment by the Senior Manager' : r.category === 'upward' ? 'Evaluation of the Senior Manager' : cat.long + (r.evaluator_name ? ' by ' + r.evaluator_name : '');
     var meta = [p ? p.employee_no : '', r.scorecard_title, r.period, by].filter(Boolean);
     ev.box.innerHTML =
       '<div class="ph">' + IB('back', 'Back to the evaluations', { 'data-a': 'eval-back' }, 'line') + '<div class="ph-main"><h2>' + esc(p ? p.full_name : 'Employee') + '</h2><p class="sub">' + esc(cat.long) + '</p></div></div>' +
