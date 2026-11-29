@@ -168,7 +168,12 @@ module.exports = async function handler(req, res) {
       E.rest('GET', `evaluations?evaluator_employee_id=eq.${eid}&scorecard_id=eq.${form.id}&category=eq.peer&select=employee_id&limit=2000`)
     ]);
     const done = new Set(list(given).map((x) => x.employee_id));
-    return E.send(res, 200, { colleagues: list(mates).map((m) => ({ id: m.id, name: m.full_name, position: m.position || '', done: done.has(m.id) })) });
+    // each teammate's profile photo, sent once each (`pic` is an index into `photos`; no `pic` means no photo)
+    const pack = await E.photoPack('employees', list(mates).map((m) => m.id));
+    return E.send(res, 200, {
+      photos: pack.pics,
+      colleagues: list(mates).map((m) => ({ id: m.id, name: m.full_name, position: m.position || '', done: done.has(m.id), pic: pack.at(m.id) === null ? undefined : pack.at(m.id) }))
+    });
   }
 
   /* ---- a peer evaluation, final once sent ---- */
@@ -205,7 +210,8 @@ module.exports = async function handler(req, res) {
       E.rest('GET', `evaluations?evaluator_employee_id=eq.${eid}&scorecard_id=eq.${form.id}&category=eq.upward&select=subject_profile_id&limit=100`)
     ]);
     const done = new Set(list(sent).map((x) => x.subject_profile_id));
-    return E.send(res, 200, { managers: sms.map((m) => ({ id: m.id, name: m.name, done: done.has(m.id) })) });
+    const pack = await E.photoPack('profiles', sms.map((m) => m.id));   // the Senior Managers' photos, from their accounts
+    return E.send(res, 200, { photos: pack.pics, managers: sms.map((m) => ({ id: m.id, name: m.name, done: done.has(m.id), pic: pack.at(m.id) === null ? undefined : pack.at(m.id) })) });
   }
 
   /* ---- the Direct Report's Evaluation: final once sent, once per Senior Manager; the employee's name is recorded ---- */

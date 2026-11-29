@@ -851,7 +851,9 @@
       '<ul class="ef-mates">' + m.map(function (x) {
         var w = x.name.trim().split(/\s+/).map(function (s) { return Array.from(s)[0]; }).filter(Boolean);
         var init = (w[0] || '?') + (w.length > 1 ? w[w.length - 1] : '');
-        return '<li><button class="ef-mate' + (x.done ? ' done' : '') + '" type="button" data-mate="' + esc(x.id) + '"' + (x.done ? ' disabled' : '') + '><span class="ef-av">' + esc(init.toUpperCase()) + '</span>' +
+        var pic = x.pic !== undefined && x.pic !== null ? (ef.photos || [])[x.pic] : '';
+        var face = typeof pic === 'string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/.test(pic);
+        return '<li><button class="ef-mate' + (x.done ? ' done' : '') + '" type="button" data-mate="' + esc(x.id) + '"' + (x.done ? ' disabled' : '') + '><span class="ef-av' + (face ? ' has-pic' : '') + '">' + (face ? '<img src="' + pic + '" alt="">' : esc(init.toUpperCase())) + '</span>' +
           '<span class="ef-who"><b>' + esc(x.name) + '</b>' + (x.position ? '<small>' + esc(x.position) + '</small>' : '') + '</span>' +
           (x.done ? '<span class="chip s-published">Done</span>' : '<span class="chip plain">Evaluate</span>') + '</button></li>';
       }).join('') + '</ul>');
@@ -873,7 +875,7 @@
     if (r.status === 401) { show('signin'); return; }
     if (!r.ok) ef.loadError = (r.data && r.data.error) || (up ? "Couldn't load your Senior Manager. Try again." : "Couldn't load your teammates. Try again.");
     else if (r.data.no_department) ef.noDept = true;
-    else ef.mates = up ? r.data.managers || [] : r.data.colleagues || [];
+    else { ef.mates = up ? r.data.managers || [] : r.data.colleagues || []; ef.photos = r.data.photos || []; }
     if (ef.step === 'pick') drawEval();
   }
   function openEvalForm(kind, id) {

@@ -13,6 +13,7 @@ const FORM = 'f2f2f2f2-f2f2-4f2f-8f2f-f2f2f2f2f2f2';
 const SM_LEGAL = 'c3c3c3c3-c3c3-4c3c-8c3c-c3c3c3c3c3c3', SM_STAFF = 'c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c1c1';
 const COOKIE = 'sng_emp=' + E.makeToken({ id: ME, employee_no: 'HRS-0001' }, 1);
 const ANSWERS = [{ id: 'q1', rating: 4 }];
+const JPG = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/yQALCAABAAEBAREA/8wABgAQEAX/2gAIAQEAAD8A0s8g/9k=';
 
 /* opts: dept (the employee's department), formDept (the form's department), existing (evaluations already sent), columnMissing (sm_evaluations.sql not run yet), evaluationFails */
 function fakeDb(opts = {}) {
@@ -28,7 +29,7 @@ function fakeDb(opts = {}) {
     if (u.includes('select=department') && u.includes('/employees?')) return reply(200, [{ department: o.dept }]);
     if (u.includes('/employees?id=eq.')) return reply(200, [{ id: ME, employee_no: 'HRS-0001', full_name: 'Maria', position: 'X', active: true, pin_set: true }]);
     if (u.includes('/profiles?')) {
-      const rows = [{ id: SM_LEGAL, full_name: 'Lea Legal', email: 'l@x', department: 'legal' }, { id: SM_STAFF, full_name: 'Sam Staffing', email: 's@x', department: 'staffing' }];
+      const rows = [{ id: SM_LEGAL, full_name: 'Lea Legal', email: 'l@x', department: 'legal', avatar: JPG }, { id: SM_STAFF, full_name: 'Sam Staffing', email: 's@x', department: 'staffing', avatar: 'javascript:alert(1)' }];
       const m = dec.match(/department=eq\.(\w+)/);
       return reply(200, rows.filter((r) => !m || r.department === m[1]));
     }
@@ -138,4 +139,27 @@ test('if saving fails for another reason, it says so and can be tried again', as
   const r = await send();
   assert.equal(r.status, 400);
   assert.equal(evals.length, 0);
+});
+
+test("the Senior Manager is listed with their profile photo, sent once; an unsafe picture value is never sent", async () => {
+  fakeDb();
+  const l = await call('POST', { action: 'upward_list', form_id: FORM });
+  assert.equal(l.status, 200);
+  assert.equal(l.data.photos.length, 1);
+  assert.equal(l.data.photos[0], JPG);
+  assert.equal(l.data.managers[0].pic, 0, 'Lea Legal points at her photo');
+  assert.ok(!JSON.stringify(l.data).includes('javascript:'), 'nothing unsafe leaves the server');
+});
+
+test('a Senior Manager with no photo has no picture entry', async () => {
+  fakeDb();
+  const real = global.fetch;
+  global.fetch = async (url, opt) => {
+    const r = await real(url, opt);
+    if (String(url).includes('/profiles?') && String(url).includes('select=id,avatar')) return { ok: true, status: 200, json: async () => [{ id: SM_LEGAL, avatar: null }] };
+    return r;
+  };
+  const l = await call('POST', { action: 'upward_list', form_id: FORM });
+  assert.deepEqual(l.data.photos, []);
+  assert.equal(l.data.managers[0].pic, undefined);
 });
