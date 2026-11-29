@@ -217,7 +217,7 @@
     learn.courses = d.learning || [];
     forum = { cats: (d.forum && d.forum.categories) || [], threads: (d.forum && d.forum.threads) || [], imagesOn: !!(d.forum && d.forum.images_on), myDept: (d.forum && d.forum.my_dept) || null };
     anns = d.announcements || [];
-    evals = d.evaluations || { self: [], peer: [] };
+    evals = d.evaluations || { self: [], peer: [], upward: [] };
     annPhotos = d.announcementPhotos || [];
     forum.photos = (d.forum && d.forum.photos) || [];
     annShown = 3;
@@ -760,14 +760,14 @@
   }
 
   /* ---------- evaluations: the Self and Peer forms, filled in on a page of their own ---------- */
-  var evals = { self: [], peer: [], department: null };
+  var evals = { self: [], peer: [], upward: [], department: null };
   var ef = null;   // the form being filled in: { kind, form, qs, name, colleagueId, mates, overall, step, readonly }
   var DEPT_NAMES = { staffing: 'Staffing and Recruitment', training: 'Training and Development', engagement: 'Employee Engagement', rewards: 'Total Rewards', legal: 'Legal Compliance' };
   function deptName() { return DEPT_NAMES[evals.department] || ''; }
   var F = window.SngEvalForm;
 
   function renderEvals() {
-    var all = (evals.self || []).length + (evals.peer || []).length;
+    var all = (evals.self || []).length + (evals.peer || []).length + (evals.upward || []).length;
     // the box always shows, so the dashboard keeps its shape; it says so when no form is open
     $('#evl-panel').hidden = false;
     if (!all) { $('#evl-list').innerHTML = '<li class="none">No evaluations are open right now. When one opens, it will appear here.</li>'; return; }
@@ -780,8 +780,13 @@
       var chip = !f.total ? ['plain', 'No teammates yet'] : left === 0 ? ['s-published', 'All done'] : f.done ? ['s-draft', f.done + ' of ' + f.total] : ['plain', 'Not started'];
       return '<li class="lrow"><button class="lmain" type="button" data-evpeer="' + esc(f.id) + '"><span class="lico">' + I('users') + '</span><span class="ltext"><span class="lname">' + esc(f.title) +
         '</span><span class="lmeta">' + esc(['Peer evaluation', f.period].filter(Boolean).join(' · ')) + '</span></span></button><span class="chip ' + chip[0] + '" style="margin-right:6px">' + chip[1] + '</span></li>';
+    })).concat((evals.upward || []).map(function (f) {
+      var left = f.total ? f.total - f.done : 0;
+      var chip = !f.total ? ['plain', 'No Senior Manager yet'] : left === 0 ? ['s-published', 'All done'] : f.done ? ['s-draft', f.done + ' of ' + f.total] : ['plain', 'Not started'];
+      return '<li class="lrow"><button class="lmain" type="button" data-evup="' + esc(f.id) + '"><span class="lico">' + I('scale') + '</span><span class="ltext"><span class="lname">' + esc(f.title) +
+        '</span><span class="lmeta">' + esc(['Evaluate your Senior Manager', f.period].filter(Boolean).join(' · ')) + '</span></span></button><span class="chip ' + chip[0] + '" style="margin-right:6px">' + chip[1] + '</span></li>';
     }));
-    if ((evals.peer || []).length && !evals.department) {
+    if (((evals.peer || []).length || (evals.upward || []).length) && !evals.department) {
       rows.push('<li class="none">Your department has not been set yet, so peer evaluations are not available. Please ask Staffing and Recruitment.</li>');
     }
     $('#evl-list').innerHTML = rows.join('');
@@ -789,11 +794,13 @@
 
   function efCard(inner, cls) { return '<div class="gf-card' + (cls ? ' ' + cls : '') + '">' + inner + '</div>'; }
 
+  function isPick() { return !!ef && (ef.kind === 'peer' || ef.kind === 'upward'); }   // you choose who to evaluate (a teammate, or your Senior Manager)
   function efHead(f) {
     var meta = [f.period, f.closes_on ? 'Open until ' + fmtDate(f.closes_on + 'T00:00:00+08:00') : ''].filter(Boolean);
-    var who = ef.kind === 'peer' && ef.name && ef.step === 'form' ? '<div class="gf-meta">Evaluating <b>' + esc(ef.name) + '</b></div>' : '';
+    var who = isPick() && ef.name && ef.step === 'form' ? '<div class="gf-meta">Evaluating <b>' + esc(ef.name) + '</b></div>' : '';
     return efCard('<h1 class="gf-h1">' + esc(f.title) + '</h1>' + (f.description ? '<div class="gf-desc">' + esc(f.description) + '</div>' : '') +
       (meta.length ? '<div class="gf-meta">' + meta.map(esc).join(' · ') + '</div>' : '') + who +
+      (ef.kind === 'upward' && ef.step !== 'done' ? '<div class="gf-meta"><b>Anonymous.</b> No name is saved with your answers. Your Senior Manager does not see them; Total Rewards and the HR Director read the results, without names.</div>' : '') +
       (ef.step === 'form' && !ef.readonly ? '<div class="gf-req">* Required</div>' : '') +
       (ef.readonly ? '<div class="gf-meta"><span class="gf-chip">Submitted</span></div>' : ''), 'head');
   }
@@ -803,21 +810,22 @@
     if (ef.step === 'pick') {
       html += pickCard();
     } else if (ef.step === 'done') {
-      var next = ef.kind === 'peer' ? (ef.mates || []).filter(function (m) { return !m.done; })[0] : null;
+      var next = isPick() ? (ef.mates || []).filter(function (m) { return !m.done; })[0] : null;
+      var who = ef.kind === 'upward' ? 'Senior Managers' : 'teammates';
       var total = (ef.mates || []).length, got = (ef.mates || []).filter(function (m) { return m.done; }).length;
       html += efCard('<div class="gf-done"><h2>Thank you</h2><p>' + (ef.kind === 'self' ? 'Your self-assessment has been submitted.'
-        : 'Your evaluation has been sent.' + (total ? ' ' + got + ' of ' + total + ' teammates done.' : '')) + '</p>' +
-        (ef.kind === 'peer' && !next ? '<p>You have evaluated everyone on your team.</p>' : '') +
+        : 'Your evaluation has been sent.' + (total ? ' ' + got + ' of ' + total + ' ' + who + ' done.' : '')) + '</p>' +
+        (isPick() && !next ? '<p>' + (ef.kind === 'upward' ? 'You have evaluated your Senior Manager.' : 'You have evaluated everyone on your team.') + '</p>' : '') +
         '<div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:16px">' +
         (next ? '<button class="btn btn-primary btn-sm" type="button" id="ef-next-mate">Evaluate ' + esc(firstNameOf(next.name)) + ' next</button>' : '') +
-        (ef.kind === 'peer' && total > 1 && next ? '<button class="btn btn-ghost btn-sm" type="button" id="ef-mates">Choose someone else</button>' : '') +
+        (isPick() && total > 1 && next ? '<button class="btn btn-ghost btn-sm" type="button" id="ef-mates">Choose someone else</button>' : '') +
         '<button class="btn ' + (next ? 'btn-ghost' : 'btn-primary') + ' btn-sm" type="button" id="ef-home">Back to the dashboard</button></div></div>');
     } else {
       html += ef.qs.map(function (q, i) { return F.card(q, f, ef.readonly, i); }).join('');
       html += efCard('<div class="gf-qt">Anything else you would like to add?</div><div class="gf-ans"><textarea id="ef-over" maxlength="3000" rows="3" placeholder="Optional"' + (ef.readonly ? ' disabled' : '') + '>' + esc(ef.overall) + '</textarea></div>');
       if (!ef.readonly) {
         html += '<div class="gf-bar"><div class="l"><button class="btn btn-primary btn-sm" type="button" id="ef-send">' + (ef.kind === 'self' ? 'Submit' : 'Send evaluation') + '</button>' +
-          (ef.kind === 'self' ? '<button class="btn btn-ghost btn-sm" type="button" id="ef-draft">Save draft</button>' : '<button class="btn btn-ghost btn-sm" type="button" id="ef-mates">Back to teammates</button>') + '</div><span class="fine" id="ef-msg" role="alert"></span></div>';
+          (ef.kind === 'self' ? '<button class="btn btn-ghost btn-sm" type="button" id="ef-draft">Save draft</button>' : '<button class="btn btn-ghost btn-sm" type="button" id="ef-mates">' + (ef.kind === 'upward' ? 'Back to your Senior Manager' : 'Back to teammates') + '</button>') + '</div><span class="fine" id="ef-msg" role="alert"></span></div>';
       }
     }
     $('#eval-body').innerHTML = '<div class="gf">' + html + '</div>';
@@ -830,13 +838,14 @@
   }
   function pickCard() {
     var dn = deptName();
-    if (ef.loading) return efCard('<div class="gf-qt">Loading your teammates…</div>');
-    if (ef.noDept) return efCard('<div class="gf-qt">Your department has not been set yet</div><div class="gf-qd">Peer evaluations are for your teammates in the same department. Please ask Staffing and Recruitment to set yours.</div>');
+    var up = ef.kind === 'upward';
+    if (ef.loading) return efCard('<div class="gf-qt">' + (up ? 'Loading your Senior Manager…' : 'Loading your teammates…') + '</div>');
+    if (ef.noDept) return efCard('<div class="gf-qt">Your department has not been set yet</div><div class="gf-qd">' + (up ? 'You evaluate the Senior Manager of your own department.' : 'Peer evaluations are for your teammates in the same department.') + ' Please ask Staffing and Recruitment to set yours.</div>');
     if (ef.loadError) return efCard('<div class="gf-qt">' + esc(ef.loadError) + '</div>');
     var m = ef.mates || [], got = m.filter(function (x) { return x.done; }).length;
-    if (!m.length) return efCard('<div class="gf-qt">No teammates yet</div><div class="gf-qd">There is nobody else in ' + esc(dn || 'your department') + ' to evaluate right now.</div>');
+    if (!m.length) return efCard(up ? '<div class="gf-qt">No Senior Manager yet</div><div class="gf-qd">' + esc(dn || 'Your department') + ' has no Senior Manager to evaluate right now.</div>' : '<div class="gf-qt">No teammates yet</div><div class="gf-qd">There is nobody else in ' + esc(dn || 'your department') + ' to evaluate right now.</div>');
     var pct = Math.round((got / m.length) * 100);
-    return efCard('<div class="gf-qt">Who would you like to evaluate?</div><div class="gf-qd">Your teammates in ' + esc(dn || 'your department') + '. Your answers stay private.</div>' +
+    return efCard('<div class="gf-qt">Who would you like to evaluate?</div><div class="gf-qd">' + (up ? 'The Senior Manager of ' + esc(dn || 'your department') + '. Your answers are anonymous.' : 'Your teammates in ' + esc(dn || 'your department') + '. Your answers stay private.') + '</div>' +
       '<div class="ef-prog"><div class="ef-bar" role="progressbar" aria-valuemin="0" aria-valuemax="' + m.length + '" aria-valuenow="' + got + '"><i style="width:' + pct + '%"></i></div><span>' + got + ' of ' + m.length + ' done</span></div>' +
       '<ul class="ef-mates">' + m.map(function (x) {
         var w = x.name.trim().split(/\s+/).map(function (s) { return Array.from(s)[0]; }).filter(Boolean);
@@ -856,13 +865,14 @@
     window.scrollTo(0, 0);
   }
   async function loadMates() {
-    var r = await call('POST', '/api/employee-evaluate', { action: 'peer_list', form_id: ef.form.id });
-    if (!ef || ef.kind !== 'peer') return;
+    var up = ef && ef.kind === 'upward';
+    var r = await call('POST', '/api/employee-evaluate', { action: up ? 'upward_list' : 'peer_list', form_id: ef.form.id });
+    if (!isPick()) return;
     ef.loading = false;
     if (r.status === 401) { show('signin'); return; }
-    if (!r.ok) ef.loadError = (r.data && r.data.error) || "Couldn't load your teammates. Try again.";
+    if (!r.ok) ef.loadError = (r.data && r.data.error) || (up ? "Couldn't load your Senior Manager. Try again." : "Couldn't load your teammates. Try again.");
     else if (r.data.no_department) ef.noDept = true;
-    else ef.mates = r.data.colleagues || [];
+    else ef.mates = up ? r.data.managers || [] : r.data.colleagues || [];
     if (ef.step === 'pick') drawEval();
   }
   function openEvalForm(kind, id) {
@@ -871,16 +881,16 @@
     var mine = {};
     if (kind === 'self') (f.answers || []).forEach(function (a) { mine[a.id] = a; });
     ef = {
-      kind: kind, form: f, name: '', colleagueId: '', mates: [], loading: kind === 'peer', overall: kind === 'self' ? f.overall || '' : '', step: kind === 'peer' ? 'pick' : 'form', readonly: kind === 'self' && f.status === 'final',
+      kind: kind, form: f, name: '', colleagueId: '', mates: [], loading: kind !== 'self', overall: kind === 'self' ? f.overall || '' : '', step: kind !== 'self' ? 'pick' : 'form', readonly: kind === 'self' && f.status === 'final',
       qs: f.questions.map(function (q) {
         var a = mine[q.id] || {};
         return Object.assign({}, q, { rating: a.rating || null, comment: a.comment || '', picked: Array.isArray(a.picked) ? a.picked.slice() : [] });
       })
     };
-    $('#eval-title').textContent = kind === 'self' ? 'Self-assessment' : 'Evaluate your teammates';
+    $('#eval-title').textContent = kind === 'self' ? 'Self-assessment' : kind === 'upward' ? 'Evaluate your Senior Manager' : 'Evaluate your teammates';
     drawEval();
     show('eval');
-    if (kind === 'peer') loadMates();
+    if (kind !== 'self') loadMates();
   }
 
   function efPayload(extra) {
@@ -895,7 +905,7 @@
   }
   async function refreshEvals() {
     var r = await call('GET', '/api/employee-evaluate');
-    if (r.ok) { evals = { self: r.data.self || [], peer: r.data.peer || [], department: r.data.department || null }; renderEvals(); }
+    if (r.ok) { evals = { self: r.data.self || [], peer: r.data.peer || [], upward: r.data.upward || [], department: r.data.department || null }; renderEvals(); }
   }
 
   async function efSubmit(kind) {
@@ -906,7 +916,9 @@
     btns.forEach(function (b) { b.disabled = true; });
     var r = ef.kind === 'self'
       ? await call('POST', '/api/employee-evaluate', efPayload({ action: 'self', submit: kind !== 'draft' }))
-      : await call('POST', '/api/employee-evaluate', efPayload({ action: 'peer', colleague_id: ef.colleagueId }));
+      : ef.kind === 'upward'
+        ? await call('POST', '/api/employee-evaluate', efPayload({ action: 'upward', sm_id: ef.colleagueId }))
+        : await call('POST', '/api/employee-evaluate', efPayload({ action: 'peer', colleague_id: ef.colleagueId }));
     btns.forEach(function (b) { b.disabled = false; });
     if (r.status === 401) { show('signin'); return; }
     if (!r.ok) { msg.textContent = (r.data && r.data.error) || "Couldn't send that. Try again."; return; }
@@ -925,6 +937,7 @@
     var t;
     if ((t = e.target.closest('[data-evself]'))) openEvalForm('self', t.getAttribute('data-evself'));
     else if ((t = e.target.closest('[data-evpeer]'))) openEvalForm('peer', t.getAttribute('data-evpeer'));
+    else if ((t = e.target.closest('[data-evup]'))) openEvalForm('upward', t.getAttribute('data-evup'));
     if (!ef || $('#v-eval').hidden) return;
     if (e.target.closest('#ef-send')) efSubmit('send');
     else if (e.target.closest('#ef-draft')) efSubmit('draft');
