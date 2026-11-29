@@ -1200,7 +1200,7 @@
       '<div class="row-text"><span class="row-name">' + nameLine + '</span>' +
       '<span class="row-meta">' + esc(p.email || '') + (!p.full_name && me ? ' (you)' : '') + '</span></div></div>' +
       '<div class="pfield"><span class="plabel">Status</span><span class="pctl"><span class="status ' + (p.active ? 'on' : 'off') + '">' + (p.active ? 'Active' : 'Deactivated') + '</span></span></div>' +
-      roleControl(p, label, me) + deptControl(p, label) + '<div class="pactions">' + actions + '</div></li>';
+      roleControl(p, label, me) + (deptControl(p, label) || '<div class="pfield pdept" aria-hidden="true"></div>') + '<div class="pactions">' + actions + '</div></li>';
   }
 
   /* The accounts sit in one collapsible box, split into a collapsible group for each department (and one for Administrators, which only
