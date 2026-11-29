@@ -1203,21 +1203,56 @@
       roleControl(p, label, me) + deptControl(p, label) + '<div class="pactions">' + actions + '</div></li>';
   }
 
+  /* The accounts sit in one collapsible box, split into a collapsible group for each department (and one for Administrators, which only
+     an administrator sees). Which groups are open is remembered while the page is open, so changing someone's role or department
+     (which redraws the list and moves them to their new group) does not fold everything back up. */
+  var groupOpen = {};   // group key -> open?
+  function isOpen(key) { return groupOpen[key] !== false; }   // open until someone closes it
+  function groupHtml(key, title, rows, activeCount) {
+    return '<li class="acct-grp"><details data-grp="' + esc(key) + '"' + (isOpen(key) ? ' open' : '') + '><summary><span class="acct-t">' + esc(title) + '</span>' +
+      '<span class="acct-n">' + activeCount + (activeCount === 1 ? ' active' : ' active') + (rows.length > activeCount ? ' \u00b7 ' + (rows.length - activeCount) + ' deactivated' : '') + '</span></summary>' +
+      '<ul class="rows acct-rows">' + rows.map(personRow).join('') + '</ul></details></li>';
+  }
   function renderPeople() {
+    // remember which groups are open right now, before the list is redrawn
+    Array.prototype.forEach.call($('#people').querySelectorAll('details[data-grp]'), function (d) { groupOpen[d.getAttribute('data-grp')] = d.open; });
     var active = people.filter(function (p) { return p.active; });
     var inactive = people.filter(function (p) { return !p.active; });
-    var html = active.map(personRow).join('');
-    if (!people.length) html = '<li class="empty">No accounts yet.</li>';
-    if (inactive.length) {
-      html += '<li class="row toggle-row"><button class="link" type="button" data-act="toggle-inactive">' +
-        (showInactive ? 'Hide' : 'Show') + ' deactivated accounts (' + inactive.length + ')</button></li>';
-      if (showInactive) html += inactive.map(personRow).join('');
+    var html = '';
+    if (!people.length) {
+      html = '<li class="empty">No accounts yet.</li>';
     } else {
-      showInactive = false;
+      // deactivated accounts stay hidden behind one link, as before; when shown they sit in their own group
+      var shown = people.filter(function (p) { return p.active || showInactive; });
+      var admins = shown.filter(function (p) { return p.role === 'admin'; });
+      var sms = shown.filter(function (p) { return p.role !== 'admin'; });
+      var act = function (list) { return list.filter(function (p) { return p.active; }).length; };
+      if (admins.length) html += groupHtml('admins', 'Administrators', admins, act(admins));
+      // the Senior Managers, one group per department (the department column only exists after the access update)
+      var inner = '';
+      if (state.deptKnown) {
+        Object.keys(DEPTS).concat(['']).forEach(function (k) {
+          var list = sms.filter(function (p) { return (p.department || '') === k; });
+          if (list.length) inner += groupHtml('dept:' + k, k ? DEPTS[k] : 'No department set', list, act(list));
+        });
+      } else {
+        inner = sms.length ? '<li class="acct-flat"><ul class="rows acct-rows">' + sms.map(personRow).join('') + '</ul></li>' : '';
+      }
+      if (sms.length || !admins.length) {
+        html += '<li class="acct-grp acct-top"><details data-grp="sms"' + (isOpen('sms') ? ' open' : '') + '><summary><span class="acct-t">Senior Managers</span><span class="acct-n">' + act(sms) +
+          ' active' + (inactive.length && showInactive ? ' \u00b7 ' + inactive.filter(function (p) { return p.role !== 'admin'; }).length + ' deactivated' : '') + '</span></summary>' +
+          '<ul class="acct-groups">' + (inner || '<li class="empty">No Senior Managers yet.</li>') + '</ul></details></li>';
+      }
+      if (inactive.length) {
+        html += '<li class="row toggle-row"><button class="link" type="button" data-act="toggle-inactive">' +
+          (showInactive ? 'Hide' : 'Show') + ' deactivated accounts (' + inactive.length + ')</button></li>';
+      }
     }
+    if (!inactive.length) showInactive = false;
     $('#people').innerHTML = html;
     $('#people-count').textContent = active.length + (active.length === 1 ? ' active account' : ' active accounts');
   }
+
 
   async function loadPeople() {
     if (!state.canUse) return;
@@ -1288,6 +1323,7 @@
       logAction(isDept ? 'account.department' : 'account.role', li.dataset.email, isDept ? { department: v || null } : { role: v });
       var who = people.filter(function (p) { return p.id === id; })[0];
       if (who) { if (isDept) who.department = v || null; else { who.role = rolePatch.role; if (hrKnown) who.hr_director = !!rolePatch.hr_director; } }
+      renderPeople();   // they move to the group of their new department or role
     } else {
       loadPeople();
     }
